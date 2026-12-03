@@ -1,0 +1,5 @@
+# Sledované evidenčné čísla (EVČ), jedno na riadok. Pre ne sa hlásia aj nové vypravenia.
+215
+7402
+4905
+4927
