@@ -2,7 +2,7 @@ name: watch
 
 on:
   schedule:
-    - cron: "17 */2 * * *"      # každé 2 hodiny (UTC); v prípade potreby zmeň
+    - cron: "7,22,37,52 * * * *"   # budí sa každých 15 min, bot sám spustí kontrolu každé 2 h
   workflow_dispatch: {}         # ručné spustenie z karty Actions
 
 concurrency:
@@ -30,23 +30,25 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: state.db
-          key: state-none
-          restore-keys: state-
+          key: state2-none
+          restore-keys: state2-
 
       - name: Spusti kontrolu
+        id: check
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-          IMHD_CONCURRENCY: "6"
-          IMHD_DELAY: "0.3"
-          IMHD_MAX_MINUTES: "120"
-        run: python bot.py --once
+          IMHD_CONCURRENCY: "4"
+          IMHD_DELAY: "0.5"
+          IMHD_MAX_MINUTES: "110"
+          IMHD_INTERVAL_H: "2"
+        run: python bot.py --once ${{ github.event_name == 'schedule' && '--scheduled' || '' }}
 
       - name: Ulož stav
-        if: always()
+        if: always() && steps.check.outputs.ran == 'true'
         uses: actions/cache/save@v4
         with:
           path: state.db
-          key: state-${{ github.run_id }}
+          key: state2-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Udrž plánovač aktívny
         if: always()
