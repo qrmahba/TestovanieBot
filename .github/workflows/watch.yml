@@ -1,0 +1,57 @@
+name: watch
+
+on:
+  schedule:
+    - cron: "17 */2 * * *"      # každé 2 hodiny (UTC); v prípade potreby zmeň
+  workflow_dispatch: {}         # ručné spustenie z karty Actions
+
+concurrency:
+  group: watch
+  cancel-in-progress: false
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install aiohttp beautifulsoup4 python-dotenv
+
+      - name: Obnov stav
+        uses: actions/cache/restore@v4
+        with:
+          path: state.db
+          key: state-none
+          restore-keys: state-
+
+      - name: Spusti kontrolu
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          IMHD_CONCURRENCY: "6"
+          IMHD_DELAY: "0.3"
+          IMHD_MAX_MINUTES: "120"
+        run: python bot.py --once
+
+      - name: Ulož stav
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: state.db
+          key: state-${{ github.run_id }}
+
+      - name: Udrž plánovač aktívny
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow enable watch.yml
