@@ -1,0 +1,2 @@
+# Jedna URL na riadok. Bot sleduje, či sa súbor objaví / zmení / zmizne.
+https://dpba.blob.core.windows.net/media/Default/Dokumenty/Cestovne%20poriadky/Cestovn%C3%BD%20poriadok%20Viano%C4%8Dnej%20elektri%C4%8Dky%202025.pdf
