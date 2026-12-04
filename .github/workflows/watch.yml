@@ -3,7 +3,12 @@ name: watch
 on:
   schedule:
     - cron: "7,22,37,52 * * * *"   # budí sa každých 15 min, bot sám spustí kontrolu každé 2 h
-  workflow_dispatch: {}         # ručné spustenie z karty Actions
+  workflow_dispatch:            # ručné spustenie z karty Actions alebo externý časovač
+    inputs:
+      scheduled:
+        description: "Spustiť len ak už uplynuli 2 hodiny (používa časovač)"
+        type: boolean
+        default: false
 
 concurrency:
   group: watch
@@ -41,7 +46,7 @@ jobs:
           IMHD_DELAY: "0.5"
           IMHD_MAX_MINUTES: "110"
           IMHD_INTERVAL_H: "2"
-        run: python bot.py --once ${{ github.event_name == 'schedule' && '--scheduled' || '' }}
+        run: python bot.py --once ${{ (github.event_name == 'schedule' || inputs.scheduled) && '--scheduled' || '' }}
 
       - name: Ulož stav
         if: always() && steps.check.outputs.ran == 'true'
