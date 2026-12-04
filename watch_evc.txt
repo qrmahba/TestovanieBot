@@ -1,5 +1,7 @@
-# Sledované evidenčné čísla (EVČ), jedno na riadok. Pre ne sa hlásia aj nové vypravenia.
-215
-7402
-4905
-4927
+# Sledované vozidlá, jedno na riadok:  EVČ (Typ)
+# Typ opíš presne z druhého riadku na stránke vozidla. Bez typu to funguje, len ak je také EVČ jediné.
+215 (T2) 
+7402 (Škoda 29T1 ForCity Plus)
+4905 (Mercedes-Benz O 530 GL CapaCity)
+4927 (Mercedes-Benz O 530 GL CapaCity)
+6833 (Škoda 31 Tr SOR)
