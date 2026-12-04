@@ -29,7 +29,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - run: pip install aiohttp beautifulsoup4 python-dotenv
+      - run: pip install aiohttp beautifulsoup4 python-dotenv pillow
 
       - name: Obnov stav
         uses: actions/cache/restore@v4
