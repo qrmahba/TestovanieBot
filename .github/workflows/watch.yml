@@ -42,8 +42,10 @@ jobs:
         id: check
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-          IMHD_CONCURRENCY: "4"
-          IMHD_DELAY: "0.5"
+          IMHD_CONCURRENCY: "1"
+          IMHD_DELAY: "1.5"
+          IMHD_FULL_CYCLE_H: "24"
+          IMHD_MISSING_CYCLE_H: "168"
           IMHD_MAX_MINUTES: "110"
           IMHD_INTERVAL_H: "2"
         run: python bot.py --once ${{ (github.event_name == 'schedule' || inputs.scheduled) && '--scheduled' || '' }}
