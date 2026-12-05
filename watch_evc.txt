@@ -1,3 +1,4 @@
+# !!! SŤAHOVANIE Z imhd.sk JE MOMENTÁLNE VYPNUTÉ, TENTO ZOZNAM SA TERAZ NEPOUŽÍVA !!!
 # Sledované vozidlá, jedno na riadok:  EVČ (Typ)
 # Typ opíš presne z druhého riadku na stránke vozidla. Ak bot vozidlo nenájde, pridaj jeho ID z adresy: 215 (T2) - 165
 215 (T2) - 165

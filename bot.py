@@ -1,5 +1,14 @@
 #!/usr/bin/env python3
 """
+████████████████████████████████████████████████████████████████████████████████
+  !!! SŤAHOVANIE Z imhd.sk JE MOMENTÁLNE VYPNUTÉ !!!
+  !!! DOWNLOADING FROM imhd.sk IS CURRENTLY DISABLED !!!
+  Dôvod: najprv chcem získať oficiálne povolenie od prevádzkovateľa imhd.sk.
+  Reason: I want to obtain official permission from the imhd.sk operator first.
+  Bot teraz nerobí ŽIADNE požiadavky na imhd.sk (ani vozidlá, ani NAD, ani obrázky).
+  Zapnutie po získaní povolenia: nastav env IMHD_ENABLED=1 (pozri .github/workflows/watch.yml).
+████████████████████████████████████████████████████████████████████████████████
+
 ╔══════════════════════════════════════════════════════════════════════════════╗
   UPOZORNENIE PRE PREVÁDZKOVATEĽOV imhd.sk A DPB  /  NOTICE FOR imhd.sk AND DPB STAFF
 ╚══════════════════════════════════════════════════════════════════════════════╝
@@ -84,7 +93,10 @@ LINE_IMG_URL = "https://commons.wikimedia.org/wiki/Special:FilePath/Linka_{line}
 LINE_IMG_NAMES = {"A": "A_Leto", "H": "H_Leto", "M": "M_Leto"}
 
 # imhd.sk
-IMHD_URL = os.getenv("IMHD_URL", "https://imhd.sk/ba/vozidlo/{id}/x")
+# !!! HLAVNÝ VYPÍNAČ: SŤAHOVANIE Z imhd.sk JE MOMENTÁLNE VYPNUTÉ (kým nezískam oficiálne povolenie) !!!
+# Zapnutie len cez env IMHD_ENABLED=1 (1/true/yes/on). Bez neho sa na imhd.sk nepošle ani jeden request.
+IMHD_ENABLED = os.getenv("IMHD_ENABLED", "0").strip().lower() in ("1", "true", "yes", "on")
+IMHD_URL =os.getenv("IMHD_URL", "https://imhd.sk/ba/vozidlo/{id}/x")
 IMHD_MIN_ID = env_int("IMHD_MIN_ID", 1)
 IMHD_MAX_ID = env_int("IMHD_MAX_ID", 15000)
 IMHD_CONCURRENCY = env_int("IMHD_CONCURRENCY", 3)        # paralelné requesty
@@ -1212,6 +1224,9 @@ class ImhdMonitor:
         return await self.fetch_url(IMHD_URL.format(id=vid))
 
     async def fetch_url(self, url):
+        if not IMHD_ENABLED:   # tvrdá poistka: nič sa nesťahuje z imhd.sk
+            log.info("imhd.sk je VYPNUTÉ (IMHD_ENABLED), nesťahujem %s", url)
+            return "disabled", None
         for attempt in range(4):
             wait = self.pause_until - time.time()
             if wait > 0:
@@ -1302,6 +1317,8 @@ class ImhdMonitor:
                 await self.send_run(vid, new, record)
 
     async def download_image(self, url):
+        if not IMHD_ENABLED:   # tvrdá poistka: ani obrázky z imhd.sk
+            return None
         try:
             async with self.session.get(url) as r:
                 ctype = r.content_type or ""
@@ -1360,6 +1377,9 @@ class ImhdMonitor:
         """Skontroluje vozy zo speci.txt. Ozve sa len pri novom zázname o vypravení (prvá kontrola voza
         iba uloží stav). Po automatickej kontrole príde ešte súhrn výsledku (aj keď sa nič nezmenilo).
         test=True: pošle posledné vypravenie každého voza, aj keď nie je nové, bez pingu a bez súhrnu."""
+        if not IMHD_ENABLED:
+            log.info("speci: imhd.sk je VYPNUTÉ (IMHD_ENABLED), preskakujem")
+            return 0
         vehicles = load_speci()
         if only:
             vehicles = [v for v in vehicles if only in (v["evc"], str(v["id"]))]
@@ -1431,6 +1451,9 @@ class ImhdMonitor:
 
     async def check_nad(self):
         """Pozrie výpravu liniek X1/X3/X4/X9. Dnešné záznamy, ktoré ešte neboli hlásené, vypíše všetky."""
+        if not IMHD_ENABLED:
+            log.info("NAD: imhd.sk je VYPNUTÉ (IMHD_ENABLED), preskakujem")
+            return
         today = today_str()
         state = json.loads(meta_get(self.db, "nad_posted") or "{}")
         if state.get("date") != today:  # nový deň -> zoznam už hlásených sa začína odznova
@@ -1548,6 +1571,9 @@ class ImhdMonitor:
 
     async def refresh_watched(self):
         """Skontroluje len sledované vozidlá (keď treba zhrnutie mimo veľkej kontroly)."""
+        if not IMHD_ENABLED:
+            log.info("imhd.sk je VYPNUTÉ (IMHD_ENABLED), preskakujem kontrolu sledovaných vozidiel")
+            return
         self.map_watch_evc()
         self.watched = set(self.watch_evc)
         self.problems, self.new_runs, self.changed, self.pending_missing = {}, {}, [], []
@@ -1566,6 +1592,9 @@ class ImhdMonitor:
 
     async def send_summary(self, mark=True):
         """Dnešná výprava všetkých vozidiel z watch_evc (v poradí zo súboru)."""
+        if not IMHD_ENABLED:   # zhrnutie stojí na dátach z imhd.sk, ktoré sa teraz nesťahujú
+            log.info("imhd.sk je VYPNUTÉ (IMHD_ENABLED), zhrnutie dňa sa neposiela")
+            return
         today = today_str()
         rows = []
         for (evc, _, wanted), hits, _ in resolve_watched(self.db):
@@ -1624,6 +1653,9 @@ class ImhdMonitor:
 
     async def check_all(self):
         """Jeden prechod + hlásenie o výsledku."""
+        if not IMHD_ENABLED:   # bez hlásenia do Discordu, aby sa nehlásila falošná chyba
+            log.info("imhd.sk je VYPNUTÉ (IMHD_ENABLED), kontrola vozidiel a NAD sa nespúšťa")
+            return
         t0 = time.time()
         self.first_database = self.baseline
         self.nad_sent = 0
@@ -1681,6 +1713,9 @@ class ImhdMonitor:
         log.info("%s | %s", title, info.replace("\n", " | "))
 
     async def loop(self):
+        if not IMHD_ENABLED:
+            log.warning("imhd.sk je VYPNUTÉ (IMHD_ENABLED=0), imhd monitor sa nespúšťa")
+            return
         while True:
             t0 = time.time()
             await self.check_all()
@@ -1881,6 +1916,8 @@ async def run_once(scheduled=False, summary_now=False, xmas_now=False, speci_now
     speci = speci_now or (not forced and speci_due(db))
     xmas = xmas_now or (not forced and xmas_due(db))
     summary = summary_now or (not forced and summary_due(db))
+    if not IMHD_ENABLED:   # imhd.sk je vypnuté: žiadne špeciálne vozy ani zhrnutie (stoja na dátach z imhd.sk)
+        speci = summary = False
     if not (full or xmas or summary or speci):
         log.info("Ešte neuplynuli %s h, končím.", IMHD_INTERVAL_H)
         return
@@ -1985,6 +2022,7 @@ def run_discord():
 
 # ----------------------------------------------------------------------------- test režimy
 async def test_id(vid):
+    imhd_disabled_exit()
     async with make_session() as s:
         m = ImhdMonitor(s, open_db(":memory:"), None)
         status, page = await m.fetch(vid)
@@ -1996,7 +2034,13 @@ async def test_id(vid):
                 print("aktuálne EVČ:", evc_of(data))
 
 
+def imhd_disabled_exit():
+    if not IMHD_ENABLED:
+        raise SystemExit("SŤAHOVANIE Z imhd.sk JE VYPNUTÉ (IMHD_ENABLED=0). Test sa nespustí.")
+
+
 async def test_nad(line):
+    imhd_disabled_exit()
     async with make_session() as s:
         m = ImhdMonitor(s, open_db(":memory:"), None)
         url = NAD_URL.format(line=line.lower())
@@ -2036,6 +2080,7 @@ async def test_nad(line):
 
 
 async def test_speci(vid):
+    imhd_disabled_exit()
     async with make_session() as s:
         m = ImhdMonitor(s, open_db(":memory:"), None)
         url = IMHD_URL.format(id=vid)

@@ -1,3 +1,14 @@
+# ⛔ SŤAHOVANIE Z imhd.sk JE MOMENTÁLNE VYPNUTÉ ⛔
+# ⛔ DOWNLOADING FROM imhd.sk IS CURRENTLY DISABLED ⛔
+
+**SK:** BOT MOMENTÁLNE NEROBÍ ŽIADNE POŽIADAVKY NA imhd.sk. Najprv chcem získať oficiálne povolenie od prevádzkovateľa. Funkcie závislé od imhd.sk (kontrola vozidiel, špeciálne vozy, NAD, zhrnutie dňa, obrázky) sú vypnuté. Sledovanie súborov DPB (blob monitor) a vianočná výprava z dpb.sk fungujú ďalej.
+
+**EN:** THE BOT CURRENTLY MAKES NO REQUESTS TO imhd.sk. I want to obtain official permission from the operator first. All imhd.sk-dependent features (vehicle checks, special vehicles, NAD, daily summary, images) are disabled. The DPB file monitor (blob monitor) and the Christmas dispatch from dpb.sk keep working.
+
+Zapnutie po získaní povolenia / To re-enable after permission is granted: `IMHD_ENABLED=1`.
+
+---
+
 # Upozornenie / Notice
 
 ```

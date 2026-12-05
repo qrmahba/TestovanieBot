@@ -1,3 +1,6 @@
+# !!! SŤAHOVANIE Z imhd.sk JE MOMENTÁLNE VYPNUTÉ (kým nezískam oficiálne povolenie) !!!
+# !!! DOWNLOADING FROM imhd.sk IS CURRENTLY DISABLED (until official permission is obtained) !!!
+# Zapnutie: nižšie zmeň IMHD_ENABLED z "0" na "1".
 # UPOZORNENIE / NOTICE: súkromný, nekomerčný nástroj. Výstup ide len do súkromného Discordu, ktorý
 # vidí jediná osoba (majiteľ bota); nič sa nezverejňuje ani nearchivuje, záťaž na imhd.sk je nízka a
 # bot sa identifikuje v User-Agent. Obsah patrí imhd.sk a jeho autorom. Podrobnosti: hlavička bot.py a
@@ -63,6 +66,7 @@ jobs:
         id: check
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          IMHD_ENABLED: "0"   # VYPNUTÉ: žiadne požiadavky na imhd.sk, kým nebude oficiálne povolenie ("1" = zapnúť)
           IMHD_CONCURRENCY: "1"
           IMHD_DELAY: "1.5"
           IMHD_FULL_CYCLE_H: "24"

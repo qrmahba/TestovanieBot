@@ -1,3 +1,5 @@
+# !!! SŤAHOVANIE Z imhd.sk JE MOMENTÁLNE VYPNUTÉ, TENTO ZOZNAM SA TERAZ NEPOUŽÍVA !!!
+# !!! DOWNLOADING FROM imhd.sk IS CURRENTLY DISABLED, THIS LIST IS NOT USED RIGHT NOW !!!
 # UPOZORNENIE / NOTICE: súkromný, nekomerčný nástroj. Výstup ide len do súkromného Discordu, ktorý
 # vidí jediná osoba (majiteľ bota); nič sa nezverejňuje ani nearchivuje, záťaž na imhd.sk je nízka a
 # bot sa identifikuje v User-Agent. Obsah patrí imhd.sk a jeho autorom. Podrobnosti: hlavička bot.py a
