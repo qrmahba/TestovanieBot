@@ -13,6 +13,10 @@ on:
         description: "Poslať hneď len zhrnutie dnešnej výpravy"
         type: boolean
         default: false
+      xmas:
+        description: "Poslať hneď len vianočnú výpravu z dpb.sk"
+        type: boolean
+        default: false
 
 concurrency:
   group: watch
@@ -33,7 +37,7 @@ jobs:
         with:
           python-version: "3.12"
 
-      - run: pip install aiohttp beautifulsoup4 python-dotenv pillow
+      - run: pip install aiohttp beautifulsoup4 python-dotenv pillow playwright
 
       - name: Obnov stav
         uses: actions/cache/restore@v4
@@ -52,7 +56,15 @@ jobs:
           IMHD_MISSING_CYCLE_H: "168"
           IMHD_MAX_MINUTES: "110"
           IMHD_INTERVAL_H: "2"
-        run: python bot.py --once ${{ (github.event_name == 'schedule' || inputs.scheduled) && '--scheduled' || '' }} ${{ inputs.summary && '--summary' || '' }}
+        run: python bot.py --once ${{ (github.event_name == 'schedule' || inputs.scheduled) && '--scheduled' || '' }} ${{ inputs.summary && '--summary' || '' }} ${{ inputs.xmas && '--xmas' || '' }}
+
+      - name: Ulož stránku na kontrolu (len pri chybe vianočnej výpravy)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vianoce-debug
+          path: xmas_debug.html
+          if-no-files-found: ignore
 
       - name: Ulož stav
         if: always() && steps.check.outputs.ran == 'true'
