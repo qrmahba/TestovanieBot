@@ -1,4 +1,31 @@
 # Špeciálne vozy (kontrola každých 6 h). Riadok: Typ - EVČ - ID
 # Voliteľne štvrtý údaj: odkaz na obrázok, použije sa namiesto výkresu zo stránky typu:
 #   DPMB #38 - 38 - 217 - https://imhd.sk/ba/media/vs/00000471/DPMB-38
+Ganz - 104 - 27
+BMEŽ "Päťokeňák" - 31 - 61
 DPMB #38 - 38 - 217
+T3/III.CS - 275 - 226 - https://imhd.sk/ba/media/vs/00000472/T3-III-CS
+T3/VI.SUCS - 7819 - 378 - https://imhd.sk/ba/media/vs/00000816/S%C3%BAprava-T3-VI-SUCS-po-moderniz%C3%A1cii
+K2S (od 12/1998) - 7103 - 412 - https://imhd.sk/ba/media/vs/00000823/K2S-s-v%C3%BDklopn%C3%BDmi-dverami-po-zakryt%C3%AD-podvozkov
+K2 - 317 - 415 - https://imhd.sk/ba/media/vs/00000514/K2-2-s%C3%A9ria
+Škoda 9 Tr HT 28 - 53 - 835 - https://imhd.sk/ba/media/vs/00001130/%C5%A0koda-9-Tr-HT-28-v-stave-z-1980-tych-rokov
+Škoda 14 Tr 10/6 - 6309 - 954 - https://imhd.sk/ba/media/vs/00001040/%C5%A0koda-14-Tr-10-6
+Škoda 14 Tr 10/6 - 6278 - 923 - https://imhd.sk/ba/media/vs/00000796/%C5%A0koda-14-Tr-10-6-6310-po-GO-v-stave-na-konci-prev%C3%A1dzky
+Škoda Sanos S 200 - 6505 - 965
+Škoda 15 Tr 13/6M - 6645 - 1004 - https://imhd.sk/ba/media/vs/00000151/%C5%A0koda-15-Tr-07-6
+Škoda 15 Tr 13/6M - 6635 - 1015 - https://imhd.sk/ba/media/vs/00001422/%C5%A0koda-15-Tr-13-6M-6635-v-stave-z-konca-prev%C3%A1dzky
+Škoda 21 Tr AC - 6401 - 1020 - https://imhd.sk/ba/media/vm/00000036/%C5%A0koda-21-Tr
+Praga RN - 51II - 10539
+Škoda 706 RTO MTZ - 236II - 1290
+Ikarus 620.82 - 102II - 6308 - https://imhd.sk/ba/media/vs/00001004/Ikarus-620-82
+Karosa ŠM 11 1630 - 3350II - 1907
+Ikarus 280.08 - 2881 - 2673
+Karosa B 732 CNG (od 2006) - 1710 - 3343 - https://imhd.sk/ba/media/vs/00001539/Historick%C3%A1-Karosa-B-732-CNG-1710
+Karosa B 741 CNG - 2650 - 3591 - https://imhd.sk/ba/media/vs/00000798/Karosa-B-741-CNG-2653
+TAM 272 A 180 M - 1414 - 7231 - https://imhd.sk/ba/media/vs/00000234/TAM-272-A-180-M-1404
+TAM 232 A 116 M - 3702 - 3628 - https://imhd.sk/ba/media/vs/00000256/TAM-232-A-116-M-3703-po-nain%C5%A1talovan%C3%AD-informa%C4%8Dn%C3%A9ho-syst%C3%A9mu-BUSE
+SOR B 9.5 - 3514 - 3794 - https://imhd.sk/ba/media/vs/00001020/SOR-B-9-5-z-5-s%C3%A9rie-3512-3514
+Solaris Urbino 15/III CNG - 1218 - 6096
+Mercedes-Benz O 530 GL CapaCity - 4921 - 7329 - https://imhd.sk/ba/media/vs/00001659/2-prototyp-v-stave-z-r-2024
+SOR BN 10.5 - 3423 - 8790 - https://imhd.sk/ba/media/vs/00000802/SOR-BN-10-5-z-poslednej-s%C3%A9rie-3422-3425
+Irisbus PS09D1 Citelis 12M - 4005 - 8181
