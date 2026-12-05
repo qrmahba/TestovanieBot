@@ -17,6 +17,14 @@ on:
         description: "Poslať hneď len vianočnú výpravu z dpb.sk"
         type: boolean
         default: false
+      speci_test:
+        description: "Test špeciálnych vozov: pošle hneď posledné vypravenie (bez pingu), aj keď nie je dnešné"
+        type: boolean
+        default: false
+      speci_only:
+        description: "Test špeciálnych vozov: len voz s týmto EVČ alebo ID (prázdne = všetky zo speci.txt)"
+        type: string
+        default: ""
 
 concurrency:
   group: watch
@@ -56,7 +64,9 @@ jobs:
           IMHD_MISSING_CYCLE_H: "168"
           IMHD_MAX_MINUTES: "110"
           IMHD_INTERVAL_H: "2"
-        run: python bot.py --once ${{ (github.event_name == 'schedule' || inputs.scheduled) && '--scheduled' || '' }} ${{ inputs.summary && '--summary' || '' }} ${{ inputs.xmas && '--xmas' || '' }}
+          SPECI_INTERVAL_H: "6"
+          SPECI_ONLY: ${{ inputs.speci_only }}
+        run: python bot.py --once ${{ (github.event_name == 'schedule' || inputs.scheduled) && '--scheduled' || '' }} ${{ inputs.summary && '--summary' || '' }} ${{ inputs.xmas && '--xmas' || '' }} ${{ inputs.speci_test && '--speci-test' || '' }}
 
       - name: Ulož stránku na kontrolu (len pri chybe vianočnej výpravy)
         if: always()
