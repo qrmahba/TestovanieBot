@@ -1,0 +1,4 @@
+# Špeciálne vozy (kontrola každých 6 h). Riadok: Typ - EVČ - ID
+# Voliteľne štvrtý údaj: odkaz na obrázok, použije sa namiesto výkresu zo stránky typu:
+#   DPMB #38 - 38 - 217 - https://imhd.sk/ba/media/vs/00000471/DPMB-38
+DPMB #38 - 38 - 217
