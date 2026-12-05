@@ -2,6 +2,7 @@
 # Typ opíš presne z druhého riadku na stránke vozidla. Ak bot vozidlo nenájde, pridaj jeho ID z adresy: 215 (T2) - 165
 215 (T2) - 165
 7402 (Škoda 29T1 ForCity Plus)
+4274 (SOR NB 18 City)
 4905 (Mercedes-Benz O 530 GL CapaCity)
 4927 (Mercedes-Benz O 530 GL CapaCity)
 6833 (Škoda 31 Tr SOR)
