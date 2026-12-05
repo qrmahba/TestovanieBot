@@ -1,3 +1,8 @@
+# UPOZORNENIE / NOTICE: súkromný, nekomerčný nástroj. Výstup ide len do súkromného Discordu, ktorý
+# vidí jediná osoba (majiteľ bota); nič sa nezverejňuje ani nearchivuje, záťaž na imhd.sk je nízka a
+# bot sa identifikuje v User-Agent. Obsah patrí imhd.sk a jeho autorom. Podrobnosti: hlavička bot.py a
+# NOTICE.md. Ozvite sa cez repozitár, ak máte výhrady, upravíme alebo vypneme.
+# Private, non-commercial tool; output only to a private Discord; contact the repo owner to throttle/stop.
 name: watch
 
 on:
@@ -64,7 +69,6 @@ jobs:
           IMHD_MISSING_CYCLE_H: "168"
           IMHD_MAX_MINUTES: "110"
           IMHD_INTERVAL_H: "2"
-          SPECI_INTERVAL_H: "6"
           SPECI_ONLY: ${{ inputs.speci_only }}
         run: python bot.py --once ${{ (github.event_name == 'schedule' || inputs.scheduled) && '--scheduled' || '' }} ${{ inputs.summary && '--summary' || '' }} ${{ inputs.xmas && '--xmas' || '' }} ${{ inputs.speci_test && '--speci-test' || '' }}
 
