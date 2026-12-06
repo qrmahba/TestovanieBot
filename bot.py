@@ -51,6 +51,8 @@ Ručné vypravenie (BEZ imhd.sk, funguje aj keď je imhd vypnuté): na Discord p
                 (pridaj --preview vysledok.png, ak chceš len obrázok do súboru bez Discordu; v GitHub Actions
                  stačí Run workflow a vyplniť polia manual_*). Každé odoslané ručné vypravenie sa zapíše do
                  manual_runs.json a kým je imhd.sk vypnuté, ZHRNUTIE DŇA (21:40 aj --summary) sa skladá z nich.
+                Výpis záznamov dňa:  python bot.py --manual --list [--date 6.12.2026]
+                Zmazanie (podľa čísel z výpisu): python bot.py --manual --remove 2   (aj 1,3 alebo 2-4 alebo all)
 """
 import argparse
 import asyncio
@@ -2209,13 +2211,65 @@ def record_manual_run(date, run, evc, typ="", path=None):
         except ValueError:
             return False
 
-    entries = [e for e in entries if fresh(e)]
+    save_manual_runs([e for e in entries if fresh(e)], path)
+    return new
+
+
+def save_manual_runs(entries, path=None):
     target = path or MANUAL_STORE
     tmp = f"{target}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(entries, f, ensure_ascii=False, indent=1)
     os.replace(tmp, target)
-    return new
+
+
+def entries_for_date(entries, date):
+    """Záznamy z jedného dňa v poradí, v akom boli zadané (podľa nich sa číslujú v zozname)."""
+    return [e for e in entries if day_key(f"{e['date']} -") == day_key(f"{date} -")]
+
+
+def manual_line(e):
+    return f"EVČ {label_of(e['evc'], e.get('typ'))}: {e['line']}/{e['order']}"
+
+
+def format_manual_list(date, entries):
+    day = entries_for_date(entries, date)
+    if not day:
+        return "Žiadne ručne zadané záznamy."
+    return "\n".join(f"{i}. {manual_line(e)}" for i, e in enumerate(day, 1))
+
+
+def parse_remove_spec(spec, count):
+    """'2', '1,3', '2-4' alebo 'all' -> zoradený zoznam indexov (od 0) v zozname dĺžky count."""
+    text = (spec or "").strip().lower()
+    if text in ("all", "vsetko", "všetko", "vsetky", "všetky", "*"):
+        return list(range(count))
+    picked = set()
+    for part in re.split(r"[,;\s]+", text):
+        if not part:
+            continue
+        m = re.fullmatch(r"(\d+)(?:-(\d+))?", part)
+        if not m:
+            raise ValueError(f"'{part}' nerozumiem. Použi číslo zo zoznamu (2), viac čísel (1,3), rozsah (2-4) alebo all.")
+        lo = int(m[1])
+        hi = int(m[2] or lo)
+        if lo < 1 or hi < lo or hi > count:
+            raise ValueError(f"Záznam '{part}' v zozname nie je (v zozname je záznamov: {count}).")
+        picked.update(range(lo - 1, hi))
+    return sorted(picked)
+
+
+def remove_manual_runs(date, spec, path=None, dry=False):
+    """Zmaže záznamy daného dňa podľa čísel zo zoznamu ('2', '1,3', '2-4', 'all'). dry=True len overí a vráti,
+    čo by sa zmazalo. Pri chybnom zadaní vyhodí ValueError a nič sa nezmení."""
+    entries = load_manual_runs(path)
+    wanted = day_key(f"{date} -")
+    day = [i for i, e in enumerate(entries) if day_key(f"{e['date']} -") == wanted]
+    chosen = {day[i] for i in parse_remove_spec(spec, len(day))}
+    removed = [e for i, e in enumerate(entries) if i in chosen]
+    if not dry and removed:
+        save_manual_runs([e for i, e in enumerate(entries) if i not in chosen], path)
+    return removed
 
 
 async def send_manual_run(session, notify, date, run, evc, typ=""):
@@ -2231,17 +2285,27 @@ async def send_manual_run(session, notify, date, run, evc, typ=""):
 
 
 async def run_manual(args):
+    """Ručné záznamy: --run (pošle kartu a zapíše do zhrnutia), --remove (zmaže podľa čísel zo zoznamu),
+    --list (vypíše záznamy dňa). Dá sa kombinovať; poradie: zmazať, pridať, vypísať."""
     try:
         date = parse_manual_date(args.date)
-        run = parse_manual_run(args.run)
+        run = parse_manual_run(args.run) if (args.run or "").strip() else None
     except ValueError as e:
         raise SystemExit(str(e))
+    remove = (args.remove or "").strip()
+    if not (run or remove or args.list):
+        raise SystemExit("Nie je čo robiť: zadaj linku/poradie (--run), čo zmazať (--remove) alebo --list.")
     evc = (args.evc or "").strip().lstrip("#").strip()
-    if not evc:
+    if run and not evc:
         raise SystemExit("Chýba evidenčné číslo vozidla (--evc).")
     typ = " ".join((args.typ or "").split())
     if not args.preview and not WEBHOOK_URL:
         raise SystemExit("Nastav DISCORD_WEBHOOK_URL (alebo použi --preview súbor.png, nič sa potom nepošle).")
+    if remove:
+        try:   # vopred overené, aby sa pri chybnom zadaní nič nezmenilo ani neposlalo
+            remove_manual_runs(date, remove, dry=True)
+        except ValueError as e:
+            raise SystemExit(str(e))
     session = make_session()
     try:
         if args.preview:
@@ -2253,11 +2317,27 @@ async def run_manual(args):
                     print(f"obrázok uložený do {args.preview} (na Discord sa nič neposlalo)")
         else:
             notify = make_webhook_notify(session)
-        await send_manual_run(session, notify, date, run, evc, typ)
-        if not args.preview:   # náhľad je len skúška: do zhrnutia dňa sa nezapisuje
-            new = record_manual_run(date, run, evc, typ)
-            log.info("Zapísané do %s%s", MANUAL_STORE, "" if new else " (rovnaký záznam tam už bol)")
-        log.info("Ručné vypravenie %s %s/%s, EVČ %s: hotovo (imhd.sk sa nevolalo)", date, run[0], run[1], evc)
+        removed = []
+        if remove:   # náhľad nič nemaže
+            removed = remove_manual_runs(date, remove, dry=bool(args.preview))
+            log.info("Zmazané ručné záznamy: %d", len(removed))
+        if run:
+            await send_manual_run(session, notify, date, run, evc, typ)
+            if not args.preview:   # náhľad je len skúška: do zhrnutia dňa sa nezapisuje
+                new = record_manual_run(date, run, evc, typ)
+                log.info("Zapísané do %s%s", MANUAL_STORE, "" if new else " (rovnaký záznam tam už bol)")
+            log.info("Ručné vypravenie %s %s/%s, EVČ %s: hotovo (imhd.sk sa nevolalo)", date, run[0], run[1], evc)
+        if args.list or remove:
+            parts = []
+            if remove:
+                parts.append("🗑 **Zmazané:**\n" + "\n".join(f"• {manual_line(e)}" for e in removed) if removed
+                             else "Nič na zmazanie.")
+                if args.preview and removed:
+                    parts[-1] += "\n(náhľad: nič sa v skutočnosti nezmazalo)"
+            parts.append(("**Zostáva:**\n" if remove else "") + format_manual_list(date, load_manual_runs()))
+            await notify(IMHD_CHANNEL_ID, f"Ručne zadané vypravenia ({date})", "\n\n".join(parts))
+        if not args.preview:   # súbor má existovať vždy, aby sa dal uložiť do cache
+            save_manual_runs(load_manual_runs())
     finally:
         await session.close()
 
@@ -2299,6 +2379,9 @@ if __name__ == "__main__":
     ap.add_argument("--run", default=os.getenv("MANUAL_RUN", ""), help="s --manual: linka/poradie, napr. 91/1")
     ap.add_argument("--evc", default=os.getenv("MANUAL_EVC", ""), help="s --manual: evidenčné číslo vozidla")
     ap.add_argument("--typ", default=os.getenv("MANUAL_TYP", ""), help="s --manual: typ vozidla, napr. T2")
+    ap.add_argument("--list", action="store_true", help="s --manual: vypíše ručné záznamy za deň (--date, predvolene dnes)")
+    ap.add_argument("--remove", default=os.getenv("MANUAL_REMOVE", ""), metavar="ČÍSLA",
+                    help="s --manual: zmaže ručné záznamy dňa podľa čísel zo zoznamu: 2, 1,3, 2-4 alebo all")
     ap.add_argument("--preview", metavar="SÚBOR.png",
                     help="s --manual: obrázok len uloží do súboru, na Discord nič neposiela")
     args = ap.parse_args()

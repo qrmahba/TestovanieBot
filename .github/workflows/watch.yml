@@ -46,7 +46,15 @@ on:
         type: string
         default: ""
       manual_date:
-        description: "Ručné vypravenie: dátum, napr. 6.12.2026 (prázdne = dnes)"
+        description: "Ručné vypravenie: dátum, napr. 6.12.2026 (prázdne = dnes); platí aj pre výpis a mazanie"
+        type: string
+        default: ""
+      manual_list:
+        description: "Ručné záznamy: vypíše na Discord zoznam zadaných záznamov za deň (dnes alebo manual_date)"
+        type: boolean
+        default: false
+      manual_remove:
+        description: "Ručné záznamy: ZMAZAŤ podľa čísla zo zoznamu (2, alebo 1,3, alebo 2-4, alebo all = všetky za deň)"
         type: string
         default: ""
 
@@ -58,7 +66,7 @@ jobs:
   manual:
     # Ručné vypravenie: žiadne požiadavky na imhd.sk, nesiaha na stav ani na plánovač.
     # Má vlastnú frontu, aby ho nezrušila ďalšia plánovaná kontrola (tá by ho ako čakajúci beh nahradila).
-    if: ${{ !!inputs.manual_run }}
+    if: ${{ !!inputs.manual_run || !!inputs.manual_remove || inputs.manual_list }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
@@ -87,7 +95,8 @@ jobs:
           MANUAL_EVC: ${{ inputs.manual_evc }}
           MANUAL_TYP: ${{ inputs.manual_typ }}
           MANUAL_DATE: ${{ inputs.manual_date }}
-        run: python bot.py --manual
+          MANUAL_REMOVE: ${{ inputs.manual_remove }}
+        run: python bot.py --manual ${{ inputs.manual_list && '--list' || '' }}
 
       - name: Ulož ručne zadané vypravenia
         uses: actions/cache/save@v4
@@ -99,7 +108,7 @@ jobs:
     # Beží, keď nie je vyplnené ručné vypravenie. Ak je vyplnené aj zaškrtnuté `summary`, beží po úlohe manual
     # (needs), takže zhrnutie dňa už obsahuje práve zadanú službu.
     needs: manual
-    if: ${{ !cancelled() && (!inputs.manual_run || inputs.summary) }}
+    if: ${{ !cancelled() && ((!inputs.manual_run && !inputs.manual_remove && !inputs.manual_list) || inputs.summary) }}
     runs-on: ubuntu-latest
     timeout-minutes: 150
     concurrency:
