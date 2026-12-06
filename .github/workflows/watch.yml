@@ -73,6 +73,13 @@ jobs:
 
       - run: pip install aiohttp beautifulsoup4 python-dotenv pillow
 
+      - name: Obnov ručne zadané vypravenia
+        uses: actions/cache/restore@v4
+        with:
+          path: manual_runs.json
+          key: manual-none
+          restore-keys: manual-
+
       - name: Pošli ručné vypravenie
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
@@ -81,6 +88,12 @@ jobs:
           MANUAL_TYP: ${{ inputs.manual_typ }}
           MANUAL_DATE: ${{ inputs.manual_date }}
         run: python bot.py --manual
+
+      - name: Ulož ručne zadané vypravenia
+        uses: actions/cache/save@v4
+        with:
+          path: manual_runs.json
+          key: manual-${{ github.run_id }}-${{ github.run_attempt }}
 
   run:
     if: ${{ !inputs.manual_run }}
@@ -104,6 +117,13 @@ jobs:
           path: state.db
           key: state3-none
           restore-keys: state3-
+
+      - name: Obnov ručne zadané vypravenia (zdroj zhrnutia dňa, kým je imhd.sk vypnuté; len na čítanie)
+        uses: actions/cache/restore@v4
+        with:
+          path: manual_runs.json
+          key: manual-none
+          restore-keys: manual-
 
       - name: Spusti kontrolu
         id: check

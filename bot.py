@@ -49,7 +49,8 @@ Ručné vypravenie (BEZ imhd.sk, funguje aj keď je imhd vypnuté): na Discord p
                 v rovnakom vzhľade ako z imhd (aj s vianočným podkladom podľa EVČ), nič neukladá:
                 python bot.py --manual --date 6.12.2026 --run 91/1 --evc 215 --typ T2
                 (pridaj --preview vysledok.png, ak chceš len obrázok do súboru bez Discordu; v GitHub Actions
-                 stačí Run workflow a vyplniť polia manual_*)
+                 stačí Run workflow a vyplniť polia manual_*). Každé odoslané ručné vypravenie sa zapíše do
+                 manual_runs.json a kým je imhd.sk vypnuté, ZHRNUTIE DŇA (21:40 aj --summary) sa skladá z nich.
 """
 import argparse
 import asyncio
@@ -1603,11 +1604,43 @@ class ImhdMonitor:
         self.db.commit()
 
     async def send_summary(self, mark=True):
-        """Dnešná výprava všetkých vozidiel z watch_evc (v poradí zo súboru)."""
-        if not IMHD_ENABLED:   # zhrnutie stojí na dátach z imhd.sk, ktoré sa teraz nesťahujú
-            log.info("imhd.sk je VYPNUTÉ (IMHD_ENABLED), zhrnutie dňa sa neposiela")
-            return
+        """Dnešná výprava všetkých vozidiel z watch_evc (v poradí zo súboru). Kým je imhd.sk vypnuté, berie sa
+        z ručne zadaných vypravení (manual_runs.json); po zapnutí imhd.sk zasa z neho."""
         today = today_str()
+        rows = await (self.imhd_summary_rows(today) if IMHD_ENABLED else self.manual_summary_rows(today))
+        if not rows:
+            return
+        await self.notify(IMHD_CHANNEL_ID, "Zhrnutie dňa", "", None, render_summary(today, rows))
+        if mark:
+            meta_set(self.db, "summary_date", today)
+
+    async def manual_summary_rows(self, today):
+        """Riadky zhrnutia z ručne zadaných vypravení za dnešok. Každé sledované EVČ z watch_evc má svoj riadok
+        (bez záznamu = 'vozidlo dnes nejazdilo'); ručne zadané vozidlo, ktoré vo watch_evc nie je, sa pridá na koniec."""
+        entries = [e for e in load_manual_runs() if day_key(f"{e['date']} -") == day_key(today)]
+        slots = [{"evc": evc, "typ": typ, "entries": []} for evc, typ, _ in load_watched_evc()]
+        extra = []
+        for e in entries:
+            same = [s for s in slots if s["evc"] == e["evc"]]
+            if len(same) > 1:   # rovnaké EVČ vo viacerých riadkoch: pomôže typ
+                same = [s for s in same if s["typ"] and norm_type(s["typ"]) == norm_type(e.get("typ"))] or same
+            if same:
+                same[0]["entries"].append(e)
+                continue
+            slot = next((s for s in extra if s["evc"] == e["evc"]), None)
+            if slot is None:
+                slot = {"evc": e["evc"], "typ": e.get("typ", ""), "entries": []}
+                extra.append(slot)
+            slot["entries"].append(e)
+        rows = []
+        for slot in slots + extra:
+            runs = [(await fetch_line_image(self.session, e["line"], self.line_images), e["line"], e["order"])
+                    for e in slot["entries"]]
+            rows.append({"evc": slot["evc"], "runs": runs, "bow": slot["evc"] in CARD_STYLES,
+                         "note": "vozidlo dnes nejazdilo"})
+        return rows
+
+    async def imhd_summary_rows(self, today):
         rows = []
         for (evc, _, wanted), hits, _ in resolve_watched(self.db):
             if not hits:
@@ -1621,11 +1654,7 @@ class ImhdMonitor:
                     runs.append((await fetch_line_image(self.session, line, self.line_images), line, order))
                 note = "nepodarilo sa overiť" if vid in self.problems else "vozidlo dnes nejazdilo"
                 rows.append({"evc": evc, "runs": runs, "bow": evc in CARD_STYLES, "note": note})
-        if not rows:
-            return
-        await self.notify(IMHD_CHANNEL_ID, "Zhrnutie dňa", "", None, render_summary(today, rows))
-        if mark:
-            meta_set(self.db, "summary_date", today)
+        return rows
 
     async def announce_watched(self):
         """Potvrdí novo pridané riadky z watch_evc (bez technických údajov)."""
@@ -1928,8 +1957,8 @@ async def run_once(scheduled=False, summary_now=False, xmas_now=False, speci_now
     speci = speci_now or (not forced and speci_due(db))
     xmas = xmas_now or (not forced and xmas_due(db))
     summary = summary_now or (not forced and summary_due(db))
-    if not IMHD_ENABLED:   # imhd.sk je vypnuté: žiadne špeciálne vozy ani zhrnutie (stoja na dátach z imhd.sk)
-        speci = summary = False
+    if not IMHD_ENABLED:   # imhd.sk je vypnuté: žiadne špeciálne vozy; zhrnutie ide z ručne zadaných vypravení
+        speci = False
     if not (full or xmas or summary or speci):
         log.info("Ešte neuplynuli %s h, končím.", IMHD_INTERVAL_H)
         return
@@ -2143,6 +2172,52 @@ def parse_manual_run(text):
     return m[1], str(int(m[2]))
 
 
+MANUAL_STORE = os.getenv("MANUAL_STORE", "manual_runs.json")   # ručne zadané vypravenia (z nich ide zhrnutie dňa)
+MANUAL_KEEP_DAYS = 14
+
+
+def load_manual_runs(path=None):
+    """[{'date': '6.12.2026', 'line': '91', 'order': '1', 'evc': '215', 'typ': 'T2'}]; chýbajúci súbor = prázdne."""
+    try:
+        with open(path or MANUAL_STORE, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return []
+    keys = {"date", "line", "order", "evc"}
+    return [e for e in data if isinstance(e, dict) and keys <= set(e)] if isinstance(data, list) else []
+
+
+def record_manual_run(date, run, evc, typ="", path=None):
+    """Zapíše ručne zadané vypravenie (rovnaké sa nezapíše dvakrát) a zahodí záznamy staršie ako MANUAL_KEEP_DAYS.
+    Vráti True, ak pribudol nový záznam."""
+    line, order = run
+    entry = {"date": date, "line": line, "order": order, "evc": evc, "typ": typ}
+    entries = load_manual_runs(path)
+    new = entry not in entries
+    if new:
+        entries.append(entry)
+    try:
+        now = datetime.now(ZoneInfo(TIMEZONE))
+    except Exception:
+        now = datetime.now()
+    today = (now.year, now.month, now.day)
+
+    def fresh(e):
+        try:
+            y, m, d = day_key(f"{e['date']} -")
+            return (datetime(*today) - datetime(y, m, d)).days <= MANUAL_KEEP_DAYS
+        except ValueError:
+            return False
+
+    entries = [e for e in entries if fresh(e)]
+    target = path or MANUAL_STORE
+    tmp = f"{target}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(entries, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, target)
+    return new
+
+
 async def send_manual_run(session, notify, date, run, evc, typ=""):
     """Pošle oznámenie o vypravení presne v takom vzhľade, ako keby ho našiel bot na imhd.sk (vianočný podklad
     podľa EVČ vrátane), ale údaje sú zadané ručne. Nič sa nesťahuje z imhd.sk ani sa neukladá do databázy;
@@ -2179,6 +2254,9 @@ async def run_manual(args):
         else:
             notify = make_webhook_notify(session)
         await send_manual_run(session, notify, date, run, evc, typ)
+        if not args.preview:   # náhľad je len skúška: do zhrnutia dňa sa nezapisuje
+            new = record_manual_run(date, run, evc, typ)
+            log.info("Zapísané do %s%s", MANUAL_STORE, "" if new else " (rovnaký záznam tam už bol)")
         log.info("Ručné vypravenie %s %s/%s, EVČ %s: hotovo (imhd.sk sa nevolalo)", date, run[0], run[1], evc)
     finally:
         await session.close()
