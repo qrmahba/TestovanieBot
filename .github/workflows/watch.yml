@@ -62,6 +62,15 @@ on:
         type: string
         default: ""
 
+      manual_sub:
+        description: "NÁHRADNÝ VOZ (trvalá funkcia): poradie, napr. 2. Použije manual_evc a manual_typ (typ vozidla) a manual_sub_time"
+        type: string
+        default: ""
+      manual_sub_time:
+        description: "Náhradný voz: predpokladaný čas hradenia, napr. 4:00-5:00 (nepovinné)"
+        type: string
+        default: ""
+
 permissions:
   actions: write
   contents: read
@@ -70,7 +79,7 @@ jobs:
   manual:
     # Ručné vypravenie: žiadne požiadavky na imhd.sk, nesiaha na stav ani na plánovač.
     # Má vlastnú frontu, aby ho nezrušila ďalšia plánovaná kontrola (tá by ho ako čakajúci beh nahradila).
-    if: ${{ !!inputs.manual_run || !!inputs.manual_nad || !!inputs.manual_remove || inputs.manual_list }}
+    if: ${{ !!inputs.manual_run || !!inputs.manual_nad || !!inputs.manual_sub || !!inputs.manual_remove || inputs.manual_list }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
@@ -101,6 +110,8 @@ jobs:
           MANUAL_DATE: ${{ inputs.manual_date }}
           MANUAL_REMOVE: ${{ inputs.manual_remove }}
           MANUAL_NAD: ${{ inputs.manual_nad }}
+          MANUAL_SUB: ${{ inputs.manual_sub }}
+          MANUAL_TIME: ${{ inputs.manual_sub_time }}
         run: python bot.py --manual ${{ inputs.manual_list && '--list' || '' }}
 
       - name: Ulož ručne zadané vypravenia
@@ -113,7 +124,7 @@ jobs:
     # Beží, keď nie je vyplnené ručné vypravenie. Ak je vyplnené aj zaškrtnuté `summary`, beží po úlohe manual
     # (needs), takže zhrnutie dňa už obsahuje práve zadanú službu.
     needs: manual
-    if: ${{ !cancelled() && ((!inputs.manual_run && !inputs.manual_nad && !inputs.manual_remove && !inputs.manual_list) || inputs.summary) }}
+    if: ${{ !cancelled() && ((!inputs.manual_run && !inputs.manual_nad && !inputs.manual_sub && !inputs.manual_remove && !inputs.manual_list) || inputs.summary) }}
     runs-on: ubuntu-latest
     timeout-minutes: 150
     concurrency:

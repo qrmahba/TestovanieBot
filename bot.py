@@ -51,6 +51,8 @@ Ručné vypravenie (BEZ imhd.sk, funguje aj keď je imhd vypnuté): na Discord p
                 (pridaj --preview vysledok.png, ak chceš len obrázok do súboru bez Discordu; v GitHub Actions
                  stačí Run workflow a vyplniť polia manual_*). Každé odoslané ručné vypravenie sa zapíše do
                  manual_runs.json a kým je imhd.sk vypnuté, ZHRNUTIE DŇA (21:40 aj --summary) sa skladá z nich.
+                NÁHRADNÝ VOZ (TRVALÁ funkcia, ostane aj po zapnutí imhd): python bot.py --manual --sub 2 --evc 4927
+                --typ "Mercedes-Benz O 530" --time 4:00-5:00 (trojuholník + poradie, pod ním typ a EVČ, čas hradenia)
                 Ručná NAD (úsek určí bot podľa poradia): python bot.py --manual --nad "X3: 21 4274 SOR NB 18 + 22 4301"
                 Výpis záznamov dňa:  python bot.py --manual --list [--date 6.12.2026]
                 Zmazanie (podľa čísel z výpisu): python bot.py --manual --remove 2   (aj 1,3 alebo 2-4 alebo all)
@@ -140,7 +142,7 @@ NAD_NOTES = {
 }
 # obrázky liniek priamo v repozitári (line_images/X32.png ...); majú prednosť pred Commons
 LOCAL_IMG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "line_images")
-LOCAL_IMG_NAMES = {"❄": "snowflake"}                     # linka ❄ (vločka) -> line_images/snowflake.png
+LOCAL_IMG_NAMES = {"❄": "snowflake", "⚠": "NAHRADNY-VOZ", "⚠️": "NAHRADNY-VOZ"}                     # linka ❄ (vločka) -> line_images/snowflake.png
 # grafické karty výpravy: podklad (farba RGB alebo súbor v styles/), textúra navrch a miesto pre obrázok linky
 STYLE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "styles")
 _BUS_BOX = (25, 85, 507, 506)         # x, y, šírka, výška
@@ -562,7 +564,8 @@ def resolve_watched(db):
 
 # názvy "liniek" z výpravy (bez diakritiky, medzier a pomlčiek) -> súbor v line_images/
 LOCAL_IMG_ALIASES = {"h29": "H29", "r": "R", "namrazovkat": "NAMRAZOVKA-T", "h130a": "H130-A", "h130t": "H130-T",
-                     "h130e": "H130-E", "autoskola": "AUTOSKOLA", "objednavka": "OBJEDNAVKA"}
+                     "h130e": "H130-E", "autoskola": "AUTOSKOLA", "objednavka": "OBJEDNAVKA",
+                     "nahradnyvoz": "NAHRADNY-VOZ", "nv": "NAHRADNY-VOZ"}
 
 
 def line_key(line):
@@ -2329,6 +2332,64 @@ async def send_manual_run(session, notify, date, run, evc, typ=""):
     return text, image
 
 
+def compose_substitute(base_png, vehicle, time_text):
+    """Pod obrázok vypravenia (karta alebo obrázok linky) dopíše 'NÁHRADNÝ VOZ:', typ a EVČ vozidla a menším
+    písmom 'PREDPOKLADANÝ ČAS HRADENIA <čas>'. Vráti PNG alebo None."""
+    try:
+        from PIL import Image, ImageDraw
+        base = Image.open(io.BytesIO(base_png)).convert("RGBA")
+        opaque = base.size == tuple(CARD_SIZE)   # karta má plné pozadie, obrázok linky je priehľadný
+        w = max(base.width, 720)
+        def fit(text, size):   # zmenší písmo, aby sa riadok zmestil na šírku
+            f = load_font(size)
+            while size > 20 and f.getlength(text) > w - 60:
+                size -= 2
+                f = load_font(size)
+            return f
+
+        lines = [("NÁHRADNÝ VOZ:", fit("NÁHRADNÝ VOZ:", 64))]
+        if vehicle:
+            lines.append((vehicle, fit(vehicle, 64)))
+        if time_text:
+            t = f"PREDPOKLADANÝ ČAS HRADENIA {time_text}"
+            lines.append((t, fit(t, 38)))
+        pad, gap = 28, 14
+        heights = [f.getbbox(t)[3] for t, f in lines]
+        extra = pad * 2 + sum(heights) + gap * (len(lines) - 1)
+        if opaque:   # karta: pás v farbe spodného okraja karty
+            bottom = base.crop((0, base.height - 6, base.width, base.height)).resize((1, 1), Image.BOX)
+            fill = bottom.getpixel((0, 0))
+        else:
+            fill = (0, 0, 0, 0)
+        img = Image.new("RGBA", (w, base.height + extra), fill)
+        img.alpha_composite(base, ((w - base.width) // 2, 0))
+        draw = ImageDraw.Draw(img)
+        y = base.height + pad
+        for (t, f), h in zip(lines, heights):
+            draw.text((w // 2, y), t, font=f, fill="white", anchor="mt", stroke_width=3, stroke_fill=(30, 30, 30, 255))
+            y += h + gap
+        out = io.BytesIO()
+        (img.convert("RGB") if opaque else img).save(out, "PNG", optimize=True)
+        return out.getvalue()
+    except Exception:
+        log.exception("Nepodarilo sa zložiť obrázok náhradného vozu")
+        return None
+
+
+async def send_substitute(session, notify, date, order, evc, typ, time_text):
+    """Ručné hlásenie náhradného vozu (trvalá funkcia, bez imhd.sk): trojuholník s poradím, pod ním
+    NÁHRADNÝ VOZ: typ a EVČ a predpokladaný čas hradenia. Tematický podklad, ak ho EVČ má."""
+    badge = local_line_image("⚠")
+    text, image = run_card(badge, date, "⚠", order, CARD_STYLES.get(evc), heading="Náhradný voz")
+    vehicle = " ".join(x for x in (typ, evc) if x)
+    if badge and image:
+        image = compose_substitute(image, vehicle, time_text) or image
+    else:
+        text += f" – náhradný voz {vehicle}" + (f", predpokladaný čas hradenia {time_text}" if time_text else "")
+    await notify(IMHD_CHANNEL_ID, f"Náhradný voz {label_of(evc, typ)}", text, None, image)
+    return text, image
+
+
 async def run_manual(args):
     """Ručné záznamy: --run (pošle kartu a zapíše do zhrnutia), --remove (zmaže podľa čísel zo zoznamu),
     --list (vypíše záznamy dňa). Dá sa kombinovať; poradie: zmazať, pridať, vypísať."""
@@ -2344,10 +2405,11 @@ async def run_manual(args):
             nad = parse_manual_nad(args.nad)
         except ValueError as e:
             raise SystemExit(str(e))
-    if not (run or remove or args.list or nad):
-        raise SystemExit("Nie je čo robiť: zadaj linku/poradie (--run), NAD (--nad), čo zmazať (--remove) alebo --list.")
+    sub = (args.sub or "").strip().lstrip("/")
+    if not (run or remove or args.list or nad or sub):
+        raise SystemExit("Nie je čo robiť: zadaj linku/poradie (--run), náhradný voz (--sub), NAD (--nad), čo zmazať (--remove) alebo --list.")
     evc = (args.evc or "").strip().lstrip("#").strip()
-    if run and not evc:
+    if (run or sub) and not evc:
         raise SystemExit("Chýba evidenčné číslo vozidla (--evc).")
     typ = " ".join((args.typ or "").split())
     if not args.preview and not WEBHOOK_URL:
@@ -2378,6 +2440,9 @@ async def run_manual(args):
                 new = record_manual_run(date, run, evc, typ)
                 log.info("Zapísané do %s%s", MANUAL_STORE, "" if new else " (rovnaký záznam tam už bol)")
             log.info("Ručné vypravenie %s %s/%s, EVČ %s: hotovo (imhd.sk sa nevolalo)", date, run[0], run[1], evc)
+        if sub:   # trvalá funkcia: nezapisuje sa do zhrnutia dňa
+            await send_substitute(session, notify, date, sub, evc, typ, " ".join((args.time or "").split()))
+            log.info("Náhradný voz %s, poradie %s, EVČ %s: hotovo", date, sub, evc)
         if nad:
             await send_manual_nad(session, notify, date, nad[0], nad[1])
             log.info("Ručná NAD %s: %d hlásení (imhd.sk sa nevolalo)", nad[0], len(nad[1]))
@@ -2433,6 +2498,9 @@ if __name__ == "__main__":
     ap.add_argument("--run", default=os.getenv("MANUAL_RUN", ""), help="s --manual: linka/poradie, napr. 91/1")
     ap.add_argument("--evc", default=os.getenv("MANUAL_EVC", ""), help="s --manual: evidenčné číslo vozidla")
     ap.add_argument("--typ", default=os.getenv("MANUAL_TYP", ""), help="s --manual: typ vozidla, napr. T2")
+    ap.add_argument("--sub", default=os.getenv("MANUAL_SUB", ""), metavar="PORADIE",
+                    help="s --manual: náhradný voz s týmto poradím (--evc, --typ, --time); trvalá funkcia")
+    ap.add_argument("--time", default=os.getenv("MANUAL_TIME", ""), help="s --manual --sub: čas hradenia, napr. 4:00-5:00")
     ap.add_argument("--nad", default=os.getenv("MANUAL_NAD", ""), metavar="TEXT",
                     help="s --manual: hlásenie NAD, napr. \"X3: 21 4274 SOR NB 18 + 22 4301\" (úsek určí bot podľa poradia)")
     ap.add_argument("--list", action="store_true", help="s --manual: vypíše ručné záznamy za deň (--date, predvolene dnes)")
