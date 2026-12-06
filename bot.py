@@ -2356,9 +2356,9 @@ def compose_substitute(base_png, vehicle, time_text):
         pad, gap = 28, 14
         heights = [f.getbbox(t)[3] for t, f in lines]
         extra = pad * 2 + sum(heights) + gap * (len(lines) - 1)
-        if opaque:   # karta: pás v farbe spodného okraja karty
-            bottom = base.crop((0, base.height - 6, base.width, base.height)).resize((1, 1), Image.BOX)
-            fill = bottom.getpixel((0, 0))
+        if opaque:   # karta: pás v hlavnej farbe karty
+            small = base.convert("RGB").resize((200, 137), Image.BOX)   # najčastejšia farba karty = jej podklad
+            fill = max(small.getcolors(200 * 137))[1] + (255,)
         else:
             fill = (0, 0, 0, 0)
         img = Image.new("RGBA", (w, base.height + extra), fill)
@@ -2376,11 +2376,14 @@ def compose_substitute(base_png, vehicle, time_text):
         return None
 
 
-async def send_substitute(session, notify, date, order, evc, typ, time_text):
+async def send_substitute(session, notify, date, order, evc, typ, time_text, broken=""):
     """Ručné hlásenie náhradného vozu (trvalá funkcia, bez imhd.sk): trojuholník s poradím, pod ním
     NÁHRADNÝ VOZ: typ a EVČ a predpokladaný čas hradenia. Tematický podklad, ak ho EVČ má."""
     badge = local_line_image("⚠")
-    text, image = run_card(badge, date, "⚠", order, CARD_STYLES.get(evc), heading="Náhradný voz")
+    # tematický podklad podľa pokazeného vozidla (broken); ak nie je zadané, podľa náhradného
+    text, image = run_card(badge, date, "⚠", order, CARD_STYLES.get(broken or evc), heading="Náhradný voz")
+    if broken:
+        text += f" (za pokazený voz **{broken}**)"
     vehicle = " ".join(x for x in (typ, evc) if x)
     if badge and image:
         image = compose_substitute(image, vehicle, time_text) or image
@@ -2441,7 +2444,8 @@ async def run_manual(args):
                 log.info("Zapísané do %s%s", MANUAL_STORE, "" if new else " (rovnaký záznam tam už bol)")
             log.info("Ručné vypravenie %s %s/%s, EVČ %s: hotovo (imhd.sk sa nevolalo)", date, run[0], run[1], evc)
         if sub:   # trvalá funkcia: nezapisuje sa do zhrnutia dňa
-            await send_substitute(session, notify, date, sub, evc, typ, " ".join((args.time or "").split()))
+            await send_substitute(session, notify, date, sub, evc, typ, " ".join((args.time or "").split()),
+                                  (args.broken or "").strip().lstrip("#"))
             log.info("Náhradný voz %s, poradie %s, EVČ %s: hotovo", date, sub, evc)
         if nad:
             await send_manual_nad(session, notify, date, nad[0], nad[1])
@@ -2500,6 +2504,7 @@ if __name__ == "__main__":
     ap.add_argument("--typ", default=os.getenv("MANUAL_TYP", ""), help="s --manual: typ vozidla, napr. T2")
     ap.add_argument("--sub", default=os.getenv("MANUAL_SUB", ""), metavar="PORADIE",
                     help="s --manual: náhradný voz s týmto poradím (--evc, --typ, --time); trvalá funkcia")
+    ap.add_argument("--broken", default=os.getenv("MANUAL_BROKEN", ""), help="s --sub: EVČ pokazeného vozidla (podľa neho sa vyberie podklad)")
     ap.add_argument("--time", default=os.getenv("MANUAL_TIME", ""), help="s --manual --sub: čas hradenia, napr. 4:00-5:00")
     ap.add_argument("--nad", default=os.getenv("MANUAL_NAD", ""), metavar="TEXT",
                     help="s --manual: hlásenie NAD, napr. \"X3: 21 4274 SOR NB 18 + 22 4301\" (úsek určí bot podľa poradia)")

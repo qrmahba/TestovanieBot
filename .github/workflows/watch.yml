@@ -63,7 +63,11 @@ on:
         default: ""
 
       manual_sub:
-        description: "NÁHRADNÝ VOZ (trvalá funkcia): poradie, napr. 2. Použije manual_evc a manual_typ (typ vozidla) a manual_sub_time"
+        description: "NÁHRADNÝ VOZ (trvalá funkcia): poradie (len číslo, napr. 2). Náhradné vozidlo zadaj do manual_evc a manual_typ"
+        type: string
+        default: ""
+      manual_sub_broken:
+        description: "Náhradný voz: EVČ POKAZENÉHO vozidla, napr. 4927 (podľa neho sa vyberie vianočný podklad; nepovinné)"
         type: string
         default: ""
       manual_sub_time:
@@ -111,6 +115,7 @@ jobs:
           MANUAL_REMOVE: ${{ inputs.manual_remove }}
           MANUAL_NAD: ${{ inputs.manual_nad }}
           MANUAL_SUB: ${{ inputs.manual_sub }}
+          MANUAL_BROKEN: ${{ inputs.manual_sub_broken }}
           MANUAL_TIME: ${{ inputs.manual_sub_time }}
         run: python bot.py --manual ${{ inputs.manual_list && '--list' || '' }}
 
