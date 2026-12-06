@@ -34,7 +34,7 @@ on:
         type: string
         default: ""
       manual_run:
-        description: "RUČNÉ VYPRAVENIE (bez imhd.sk): linka/poradie, napr. 91/1. Vyplnené = pošle sa len toto a nič iné"
+        description: "RUČNÉ VYPRAVENIE (bez imhd.sk): linka/poradie, napr. 91/1. Pošle sa a zapíše do zhrnutia; ak je zaškrtnuté aj summary, hneď po ňom príde zhrnutie dňa"
         type: string
         default: ""
       manual_evc:
@@ -96,7 +96,10 @@ jobs:
           key: manual-${{ github.run_id }}-${{ github.run_attempt }}
 
   run:
-    if: ${{ !inputs.manual_run }}
+    # Beží, keď nie je vyplnené ručné vypravenie. Ak je vyplnené aj zaškrtnuté `summary`, beží po úlohe manual
+    # (needs), takže zhrnutie dňa už obsahuje práve zadanú službu.
+    needs: manual
+    if: ${{ !cancelled() && (!inputs.manual_run || inputs.summary) }}
     runs-on: ubuntu-latest
     timeout-minutes: 150
     concurrency:
