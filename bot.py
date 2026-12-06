@@ -51,6 +51,7 @@ Ručné vypravenie (BEZ imhd.sk, funguje aj keď je imhd vypnuté): na Discord p
                 (pridaj --preview vysledok.png, ak chceš len obrázok do súboru bez Discordu; v GitHub Actions
                  stačí Run workflow a vyplniť polia manual_*). Každé odoslané ručné vypravenie sa zapíše do
                  manual_runs.json a kým je imhd.sk vypnuté, ZHRNUTIE DŇA (21:40 aj --summary) sa skladá z nich.
+                Ručná NAD (úsek určí bot podľa poradia): python bot.py --manual --nad "X3: 21 4274 SOR NB 18 + 22 4301"
                 Výpis záznamov dňa:  python bot.py --manual --list [--date 6.12.2026]
                 Zmazanie (podľa čísel z výpisu): python bot.py --manual --remove 2   (aj 1,3 alebo 2-4 alebo all)
 """
@@ -757,6 +758,21 @@ def nad_section(line, order):
     return None
 
 
+def nad_text(line, order, vehicle, date, atypical=""):
+    """Text hlásenia NAD: úsek podľa poradia (NAD_SECTIONS), pri linkách s náhodným poradím hláška z NAD_NOTES."""
+    section = nad_section(line, order)
+    if line in NAD_NOTES:  # linky s náhodným poradím: hláška namiesto úseku
+        where = f"jazdí: {NAD_NOTES[line]}"
+    elif section:
+        where = f"jazdila v úseku **{section}**"
+    else:
+        where = f"jazdila (poradie {order} nemá priradený úsek)"
+    text = f"NAD **{line}** {where}\n🚌 vozidlo **{vehicle}**, poradie **{order}**, {date}"
+    if atypical:
+        text += f"\nAtypická výprava: {atypical}"
+    return text
+
+
 def today_str():
     try:
         now = datetime.now(ZoneInfo(TIMEZONE))
@@ -1450,18 +1466,9 @@ class ImhdMonitor:
 
     async def send_nad(self, rec):
         line, order = rec["line"], rec["order"]
-        section = nad_section(line, order)
         badge = await fetch_line_image(self.session, line, self.line_images)
         image = (compose_badge_image(badge, left="NAD") if badge else None) or badge
-        if line in NAD_NOTES:  # linky s náhodným poradím: hláška namiesto úseku
-            where = f"jazdí: {NAD_NOTES[line]}"
-        elif section:
-            where = f"jazdila v úseku **{section}**"
-        else:
-            where = f"jazdila (poradie {order} nemá priradený úsek)"
-        text = f"NAD **{line}** {where}\n🚌 vozidlo **{rec['vehicle']}**, poradie **{order}**, {rec['date']}"
-        if rec["atypical"]:
-            text += f"\nAtypická výprava: {rec['atypical']}"
+        text = nad_text(line, order, rec["vehicle"], rec["date"], rec["atypical"])
         await self.notify(IMHD_CHANNEL_ID, f"NAD {line}", text, NAD_URL.format(line=line.lower()), image)
 
     async def check_nad(self):
@@ -2174,6 +2181,44 @@ def parse_manual_run(text):
     return m[1], str(int(m[2]))
 
 
+def parse_manual_nad(text):
+    """'X3: 21 4274 SOR NB 18 + 22 4301 + 31 4310' -> ('X3', [(21, '4274', 'SOR NB 18'), (22, '4301', ''), ...]),
+    zoradené podľa poradia. Linka je na začiatku (s dvojbodkou alebo aj bez nej, ak nie je číslo), potom záznamy
+    'poradie EVČ [typ]' oddelené znakom +. Typ je nepovinný."""
+    raw = (text or "").strip()
+    if ":" in raw:
+        line, rest = raw.split(":", 1)
+    else:
+        head = raw.split(None, 1)
+        line, rest = (head[0], head[1] if len(head) > 1 else "") if head else ("", "")
+        if line.isdigit():
+            raise ValueError(f"Na začiatku chýba linka. Použi napr. X3: 21 4274 + 22 4301 (zadané: '{raw}').")
+    line = line.strip().upper()
+    if not re.fullmatch(r"[A-Z0-9❄][\w-]{0,9}", line):
+        raise ValueError(f"Linke '{line}' nerozumiem. Použi napr. X3: 21 4274 + 22 4301.")
+    entries = []
+    for chunk in re.split(r"[+;\n]", rest):
+        chunk = chunk.strip()
+        if not chunk:
+            continue
+        tokens = chunk.split()
+        if not re.fullmatch(r"\d{1,3}", tokens[0]) or len(tokens) < 2:
+            raise ValueError(f"Záznam '{chunk}' nerozumiem. Použi tvar poradie EVČ [typ], napr. 21 4274 alebo 21 4274 SOR NB 18.")
+        entries.append((int(tokens[0]), tokens[1].lstrip("#"), " ".join(tokens[2:])))
+    if not entries:
+        raise ValueError(f"Pri linke {line} chýba aspoň jedno poradie s EVČ, napr. {line}: 21 4274.")
+    return line, sorted(entries, key=lambda e: e[0])
+
+
+async def send_manual_nad(session, notify, date, line, entries):
+    """Hlásenie NAD (náhradnej dopravy) v rovnakom vzhľade ako z imhd: jeden záznam = jedna správa, podľa poradia
+    sa z NAD_SECTIONS určí úsek. Nič sa nesťahuje z imhd.sk; bez odkazu na imhd; neukladá sa do zhrnutia."""
+    badge = await fetch_line_image(session, line, {})
+    image = (compose_badge_image(badge, left="NAD") if badge else None) or badge
+    for order, evc, typ in entries:
+        await notify(IMHD_CHANNEL_ID, f"NAD {line}", nad_text(line, order, label_of(evc, typ), date), None, image)
+
+
 MANUAL_STORE = os.getenv("MANUAL_STORE", "manual_runs.json")   # ručne zadané vypravenia (z nich ide zhrnutie dňa)
 MANUAL_KEEP_DAYS = 14
 
@@ -2293,8 +2338,14 @@ async def run_manual(args):
     except ValueError as e:
         raise SystemExit(str(e))
     remove = (args.remove or "").strip()
-    if not (run or remove or args.list):
-        raise SystemExit("Nie je čo robiť: zadaj linku/poradie (--run), čo zmazať (--remove) alebo --list.")
+    nad = None
+    if (args.nad or "").strip():
+        try:
+            nad = parse_manual_nad(args.nad)
+        except ValueError as e:
+            raise SystemExit(str(e))
+    if not (run or remove or args.list or nad):
+        raise SystemExit("Nie je čo robiť: zadaj linku/poradie (--run), NAD (--nad), čo zmazať (--remove) alebo --list.")
     evc = (args.evc or "").strip().lstrip("#").strip()
     if run and not evc:
         raise SystemExit("Chýba evidenčné číslo vozidla (--evc).")
@@ -2327,6 +2378,9 @@ async def run_manual(args):
                 new = record_manual_run(date, run, evc, typ)
                 log.info("Zapísané do %s%s", MANUAL_STORE, "" if new else " (rovnaký záznam tam už bol)")
             log.info("Ručné vypravenie %s %s/%s, EVČ %s: hotovo (imhd.sk sa nevolalo)", date, run[0], run[1], evc)
+        if nad:
+            await send_manual_nad(session, notify, date, nad[0], nad[1])
+            log.info("Ručná NAD %s: %d hlásení (imhd.sk sa nevolalo)", nad[0], len(nad[1]))
         if args.list or remove:
             parts = []
             if remove:
@@ -2379,6 +2433,8 @@ if __name__ == "__main__":
     ap.add_argument("--run", default=os.getenv("MANUAL_RUN", ""), help="s --manual: linka/poradie, napr. 91/1")
     ap.add_argument("--evc", default=os.getenv("MANUAL_EVC", ""), help="s --manual: evidenčné číslo vozidla")
     ap.add_argument("--typ", default=os.getenv("MANUAL_TYP", ""), help="s --manual: typ vozidla, napr. T2")
+    ap.add_argument("--nad", default=os.getenv("MANUAL_NAD", ""), metavar="TEXT",
+                    help="s --manual: hlásenie NAD, napr. \"X3: 21 4274 SOR NB 18 + 22 4301\" (úsek určí bot podľa poradia)")
     ap.add_argument("--list", action="store_true", help="s --manual: vypíše ručné záznamy za deň (--date, predvolene dnes)")
     ap.add_argument("--remove", default=os.getenv("MANUAL_REMOVE", ""), metavar="ČÍSLA",
                     help="s --manual: zmaže ručné záznamy dňa podľa čísel zo zoznamu: 2, 1,3, 2-4 alebo all")
