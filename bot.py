@@ -45,6 +45,11 @@ Test parsera:   python bot.py --test-id 10094
 Test NAD:       python bot.py --test-nad X1      (výprava liniek X1/X3/X4/X9 sa kontroluje pri každom prechode)
 Test blobov:    python bot.py --test-blob
 Speci vozy:     speci.txt (Typ - EVČ - ID); test: python bot.py --test-speci 217, ostrý test: --once --speci-test
+Ručné vypravenie (BEZ imhd.sk, funguje aj keď je imhd vypnuté): na Discord pošle ručne zadané vypravenie
+                v rovnakom vzhľade ako z imhd (aj s vianočným podkladom podľa EVČ), nič neukladá:
+                python bot.py --manual --date 6.12.2026 --run 91/1 --evc 215 --typ T2
+                (pridaj --preview vysledok.png, ak chceš len obrázok do súboru bez Discordu; v GitHub Actions
+                 stačí Run workflow a vyplniť polia manual_*)
 """
 import argparse
 import asyncio
@@ -505,6 +510,21 @@ def compose_card(badge_png, order, style):
     except Exception:
         log.exception("Nepodarilo sa zložiť kartu výpravy")
         return None
+
+
+def run_card(badge, date, line, order, style, heading="Nové vypravenie"):
+    """Text a obrázok oznámenia o vypravení. style = vzhľad karty z CARD_STYLES (napr. vianočný podklad)
+    alebo None; bez neho sa nakreslí jednoduchý obrázok linky s poradím. Vráti (text, png | None)."""
+    image = None
+    if badge and style:
+        image = compose_card(badge, order, style)
+    if badge and image is None:
+        image = compose_run_image(badge, order)
+    text = f"{heading}: **{date}**"
+    if image is None:
+        image = badge
+        text += f", poradie **{order}**" if badge else f", linka **{line}/{order}**"
+    return text, image
 
 
 def norm_type(t):
@@ -1207,16 +1227,8 @@ class ImhdMonitor:
         date, run = record.split(" ", 1)
         line, order = run.split("/", 1)
         badge = await fetch_line_image(self.session, line, self.line_images)
-        image = None
         style = CARD_STYLES.get(self.watch_evc.get(vid) or evc_of(data))
-        if badge and style:
-            image = compose_card(badge, order, style)
-        if badge and image is None:
-            image = compose_run_image(badge, order)
-        text = f"{heading}: **{date}**"
-        if image is None:
-            image = badge
-            text += f", poradie **{order}**" if badge else f", linka **{line}/{order}**"
+        text, image = run_card(badge, date, line, order, style, heading)
         await self.notify(IMHD_CHANNEL_ID, f"EVČ {label_of(evc_of(data), data['specs'].get('Typ'))}",
                           text, IMHD_URL.format(id=vid), image)
 
@@ -2101,6 +2113,77 @@ async def test_speci(vid):
                 print("stiahnuté bajtov:", len(png) if png else "nepodarilo sa")
 
 
+# ----------------------------------------------------------------------------- ručné vypravenie (bez imhd.sk)
+def parse_manual_date(text):
+    """'6.12.2026', '06.12.', '6. 12. 2026' alebo '2026-12-06' -> '6.12.2026' (ako na imhd). Prázdne = dnes."""
+    text = (text or "").strip()
+    if not text:
+        return today_str()
+    m = re.fullmatch(r"(\d{4})-(\d{1,2})-(\d{1,2})", text)
+    if m:
+        year, month, day = map(int, m.groups())
+    else:
+        m = re.fullmatch(r"(\d{1,2})\.\s*(\d{1,2})(?:\.\s*(\d{4})?)?", text)
+        if not m:
+            raise ValueError(f"Dátum '{text}' nerozumiem. Použi napr. 6.12.2026, 6.12. alebo 2026-12-06.")
+        day, month = int(m[1]), int(m[2])
+        year = int(m[3]) if m[3] else int(today_str().rsplit(".", 1)[1])
+    try:
+        datetime(year, month, day)
+    except ValueError:
+        raise ValueError(f"Dátum '{text}' neexistuje.") from None
+    return f"{day}.{month}.{year}"
+
+
+def parse_manual_run(text):
+    """'91/1' -> ('91', '1'): linka a poradie. Linka môže mať aj písmená a pomlčku (X32, H130-A, ❄)."""
+    m = re.fullmatch(r"\s*(\S+?)\s*/\s*(\d{1,3})\s*", text or "")
+    if not m:
+        raise ValueError(f"Linku a poradie '{text}' nerozumiem. Použi tvar linka/poradie, napr. 91/1 alebo X32/4.")
+    return m[1], str(int(m[2]))
+
+
+async def send_manual_run(session, notify, date, run, evc, typ=""):
+    """Pošle oznámenie o vypravení presne v takom vzhľade, ako keby ho našiel bot na imhd.sk (vianočný podklad
+    podľa EVČ vrátane), ale údaje sú zadané ručne. Nič sa nesťahuje z imhd.sk ani sa neukladá do databázy;
+    jediné sieťové volanie je obrázok linky, ak nie je v line_images/ (Wikimedia Commons).
+    Bez odkazu na imhd, lebo ten by potreboval ID vozidla."""
+    line, order = run
+    badge = await fetch_line_image(session, line, {})
+    text, image = run_card(badge, date, line, order, CARD_STYLES.get(evc))
+    await notify(IMHD_CHANNEL_ID, f"EVČ {label_of(evc, typ)}", text, None, image)
+    return text, image
+
+
+async def run_manual(args):
+    try:
+        date = parse_manual_date(args.date)
+        run = parse_manual_run(args.run)
+    except ValueError as e:
+        raise SystemExit(str(e))
+    evc = (args.evc or "").strip().lstrip("#").strip()
+    if not evc:
+        raise SystemExit("Chýba evidenčné číslo vozidla (--evc).")
+    typ = " ".join((args.typ or "").split())
+    if not args.preview and not WEBHOOK_URL:
+        raise SystemExit("Nastav DISCORD_WEBHOOK_URL (alebo použi --preview súbor.png, nič sa potom nepošle).")
+    session = make_session()
+    try:
+        if args.preview:
+            async def notify(channel_id, title, desc, url=None, image=None, content=None, ping=None):
+                print(f"{title}\n{desc}")
+                if image:
+                    with open(args.preview, "wb") as f:
+                        f.write(image)
+                    print(f"obrázok uložený do {args.preview} (na Discord sa nič neposlalo)")
+        else:
+            notify = make_webhook_notify(session)
+        await send_manual_run(session, notify, date, run, evc, typ)
+        log.info("Ručné vypravenie %s %s/%s, EVČ %s: hotovo (imhd.sk sa nevolalo)", date, run[0], run[1], evc)
+    finally:
+        await session.close()
+
+
 async def test_blob():
     async def printer(ch, title, desc, url=None):
         print(f"- {title}\n  {desc}\n  {url}")
@@ -2132,8 +2215,18 @@ if __name__ == "__main__":
                     help="s --once: hneď pošle posledné vypravenie špeciálnych vozov zo speci.txt (bez pingu); "
                          "filter cez env SPECI_ONLY=EVČ alebo ID")
     ap.add_argument("--test-speci", type=int, metavar="ID", help="prečíta špeciálny voz (ID vozidla), bez Discordu")
+    ap.add_argument("--manual", action="store_true",
+                    help="pošle ručne zadané vypravenie na Discord, bez imhd.sk (--run, --evc, voliteľne --date, --typ)")
+    ap.add_argument("--date", default=os.getenv("MANUAL_DATE", ""), help="s --manual: dátum (6.12.2026), prázdne = dnes")
+    ap.add_argument("--run", default=os.getenv("MANUAL_RUN", ""), help="s --manual: linka/poradie, napr. 91/1")
+    ap.add_argument("--evc", default=os.getenv("MANUAL_EVC", ""), help="s --manual: evidenčné číslo vozidla")
+    ap.add_argument("--typ", default=os.getenv("MANUAL_TYP", ""), help="s --manual: typ vozidla, napr. T2")
+    ap.add_argument("--preview", metavar="SÚBOR.png",
+                    help="s --manual: obrázok len uloží do súboru, na Discord nič neposiela")
     args = ap.parse_args()
-    if args.test_id:
+    if args.manual:
+        asyncio.run(run_manual(args))
+    elif args.test_id:
         asyncio.run(test_id(args.test_id))
     elif args.test_nad:
         asyncio.run(test_nad(args.test_nad))

@@ -33,19 +33,62 @@ on:
         description: "Test špeciálnych vozov: len voz s týmto EVČ alebo ID (prázdne = všetky zo speci.txt)"
         type: string
         default: ""
-
-concurrency:
-  group: watch
-  cancel-in-progress: false
+      manual_run:
+        description: "RUČNÉ VYPRAVENIE (bez imhd.sk): linka/poradie, napr. 91/1. Vyplnené = pošle sa len toto a nič iné"
+        type: string
+        default: ""
+      manual_evc:
+        description: "Ručné vypravenie: EVČ vozidla, napr. 215"
+        type: string
+        default: ""
+      manual_typ:
+        description: "Ručné vypravenie: typ vozidla, napr. T2 (nepovinné)"
+        type: string
+        default: ""
+      manual_date:
+        description: "Ručné vypravenie: dátum, napr. 6.12.2026 (prázdne = dnes)"
+        type: string
+        default: ""
 
 permissions:
   actions: write
   contents: read
 
 jobs:
+  manual:
+    # Ručné vypravenie: žiadne požiadavky na imhd.sk, nesiaha na stav ani na plánovač.
+    # Má vlastnú frontu, aby ho nezrušila ďalšia plánovaná kontrola (tá by ho ako čakajúci beh nahradila).
+    if: ${{ !!inputs.manual_run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: watch-manual
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install aiohttp beautifulsoup4 python-dotenv pillow
+
+      - name: Pošli ručné vypravenie
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          MANUAL_RUN: ${{ inputs.manual_run }}
+          MANUAL_EVC: ${{ inputs.manual_evc }}
+          MANUAL_TYP: ${{ inputs.manual_typ }}
+          MANUAL_DATE: ${{ inputs.manual_date }}
+        run: python bot.py --manual
+
   run:
+    if: ${{ !inputs.manual_run }}
     runs-on: ubuntu-latest
     timeout-minutes: 150
+    concurrency:
+      group: watch
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
 
