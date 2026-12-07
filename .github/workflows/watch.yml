@@ -62,10 +62,6 @@ on:
         type: string
         default: ""
 
-      stk:
-        description: "Skontrolovať STK vozidla (testek.sk) hneď. Kontrola STK beží samostatne aj pri každom behu časovača (každých 15 min), nezávisle od ostatných vecí"
-        type: boolean
-        default: false
       manual_sub:
         description: "NÁHRADNÝ VOZ (trvalá funkcia): poradie (len číslo, napr. 2). Náhradné vozidlo zadaj do manual_evc a manual_typ"
         type: string
@@ -133,7 +129,7 @@ jobs:
     # Beží, keď nie je vyplnené ručné vypravenie. Ak je vyplnené aj zaškrtnuté `summary`, beží po úlohe manual
     # (needs), takže zhrnutie dňa už obsahuje práve zadanú službu.
     needs: manual
-    if: ${{ !cancelled() && ((!inputs.manual_run && !inputs.manual_nad && !inputs.manual_sub && !inputs.manual_remove && !inputs.manual_list && !inputs.stk) || inputs.summary) }}
+    if: ${{ !cancelled() && ((!inputs.manual_run && !inputs.manual_nad && !inputs.manual_sub && !inputs.manual_remove && !inputs.manual_list) || inputs.summary) }}
     runs-on: ubuntu-latest
     timeout-minutes: 150
     concurrency:
@@ -198,52 +194,3 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: gh workflow enable watch.yml
-
-  stk:
-    runs-on: ubuntu-latest
-    # Kontrola STK vozidla na testek.sk (stk_watch.py): samostatná úloha, nečaká na nič a nič nečaká na ňu.
-    # Beží pri každom behu časovača (každých 15 min) a pri ručnom zaškrtnutí `stk`.
-    if: ${{ github.event_name == 'schedule' || inputs.scheduled || inputs.stk }}
-    timeout-minutes: 8
-    concurrency:
-      group: stk
-      cancel-in-progress: false
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - run: |
-          pip install playwright
-          playwright install --with-deps chromium
-
-      - name: Obnov stav
-        uses: actions/cache/restore@v4
-        with:
-          path: stk_state.json
-          key: stk-none
-          restore-keys: stk-
-
-      - name: Skontroluj STK
-        id: check
-        env:
-          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-          STK_VIN: WEB62848613124714
-        run: python stk_watch.py
-
-      - name: Ulož stránku na kontrolu (pri chybe)
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: stk-debug
-          path: stk_debug.*
-          if-no-files-found: ignore
-
-      - name: Ulož stav
-        if: always() && steps.check.outputs.changed == 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: stk_state.json
-          key: stk-${{ github.run_id }}-${{ github.run_attempt }}

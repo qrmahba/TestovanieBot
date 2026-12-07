@@ -4,5 +4,3 @@ state.db
 *.db
 manual_runs.json
 xmas_debug.html
-stk_state.json
-stk_debug.*
