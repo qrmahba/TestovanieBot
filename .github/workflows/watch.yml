@@ -34,7 +34,7 @@ on:
         type: string
         default: ""
       manual_run:
-        description: "RUČNÉ VYPRAVENIE (bez imhd.sk): linka/poradie, napr. 91/1. Pošle sa a zapíše do zhrnutia; ak je zaškrtnuté aj summary, hneď po ňom príde zhrnutie dňa"
+        description: "RUČNÉ VYPRAVENIE (bez imhd.sk): linka/poradie, napr. 91/1 (alebo ZV-A/ bez poradia). Pošle sa a zapíše do zhrnutia; ak je zaškrtnuté aj summary, hneď po ňom príde zhrnutie dňa"
         type: string
         default: ""
       manual_evc:

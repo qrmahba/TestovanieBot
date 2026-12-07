@@ -368,7 +368,7 @@ def render_summary(date, rows):
                 round_badge = badge.getpixel((badge.width // 12, badge.height // 12))[3] < 128
                 h = 167 if round_badge else 158
                 badge = badge.resize((max(1, round(badge.width * h / badge.height)), h), Image.LANCZOS)
-            label = f"/{order}" if badge else f"{line}/{order}"
+            label = run_label(line, order, badge)
             badge_w = badge.width + 14 if badge else 0
             item_w = badge_w + f_order.getlength(label)
             if n:
@@ -475,7 +475,7 @@ def compose_badge_image(badge_png, left="", right=""):
 
 def compose_run_image(badge_png, order):
     """Obrázok linky a vpravo od neho '/poradie'."""
-    return compose_badge_image(badge_png, right=f"/{order}")
+    return compose_badge_image(badge_png, right=f"/{order}" if order else "")
 
 
 def compose_card(badge_png, order, style):
@@ -505,8 +505,9 @@ def compose_card(badge_png, order, style):
             if size <= 80 or (box[2] - box[0] <= right - left and box[3] - box[1] <= bottom - top):
                 break
             size -= 4
-        draw.text((left - box[0], (top + bottom - (box[3] - box[1])) // 2 - box[1]), text, font=font,
-                  fill="white", stroke_width=stroke, stroke_fill=(10, 10, 10, 255))
+        if order:   # bez poradia (napr. 'ZV-A/') sa vpravo nič nepíše
+            draw.text((left - box[0], (top + bottom - (box[3] - box[1])) // 2 - box[1]), text, font=font,
+                      fill="white", stroke_width=stroke, stroke_fill=(10, 10, 10, 255))
 
         texture = Image.open(os.path.join(STYLE_DIR, style["texture"])).convert("RGBA")
         card.alpha_composite(texture.resize(CARD_SIZE, Image.LANCZOS))
@@ -516,6 +517,13 @@ def compose_card(badge_png, order, style):
     except Exception:
         log.exception("Nepodarilo sa zložiť kartu výpravy")
         return None
+
+
+def run_label(line, order, badge):
+    """Popis vypravenia na obrázku zhrnutia: s obrázkom linky len '/poradie', inak 'linka/poradie'; poradie môže chýbať."""
+    if badge:
+        return f"/{order}" if order else ""
+    return f"{line}/{order}" if order else str(line)
 
 
 def run_card(badge, date, line, order, style, heading="Nové vypravenie"):
@@ -529,7 +537,7 @@ def run_card(badge, date, line, order, style, heading="Nové vypravenie"):
     text = f"{heading}: **{date}**"
     if image is None:
         image = badge
-        text += f", poradie **{order}**" if badge else f", linka **{line}/{order}**"
+        text += (f", poradie **{order}**" if order else "") if badge else f", linka **{line}/{order}**" if order else f", linka **{line}**"
     return text, image
 
 
@@ -1186,7 +1194,7 @@ def render_speci(vehicle_png, evc, runs):
         if png:
             badge = open_rgba(io.BytesIO(png))
             badge = badge.resize((max(1, round(badge.width * badge_h / badge.height)), badge_h), Image.LANCZOS)
-        text = f"/{order}" if badge else f"{line}/{order}"
+        text = run_label(line, order, badge)
         item_w = (badge.width + 12 if badge else 0) + font.getlength(text)
         if n:
             items.append(("text", row, x, ","))
@@ -2177,11 +2185,12 @@ def parse_manual_date(text):
 
 
 def parse_manual_run(text):
-    """'91/1' -> ('91', '1'): linka a poradie. Linka môže mať aj písmená a pomlčku (X32, H130-A, ❄)."""
-    m = re.fullmatch(r"\s*(\S+?)\s*/\s*(\d{1,3})\s*", text or "")
+    """'91/1' -> ('91', '1'): linka a poradie. Linka môže mať aj písmená a pomlčku (X32, H130-A, ❄).
+    'ZV-A/' (lomka bez poradia) -> ('ZV-A', ''): zapíše sa len linka, poradie sa nezobrazí."""
+    m = re.fullmatch(r"\s*(\S+?)\s*/\s*(\d{1,3})?\s*", text or "")
     if not m:
-        raise ValueError(f"Linku a poradie '{text}' nerozumiem. Použi tvar linka/poradie, napr. 91/1 alebo X32/4.")
-    return m[1], str(int(m[2]))
+        raise ValueError(f"Linku a poradie '{text}' nerozumiem. Použi tvar linka/poradie, napr. 91/1, X32/4 alebo ZV-A/ (bez poradia).")
+    return m[1], str(int(m[2])) if m[2] else ""
 
 
 def parse_manual_nad(text):
@@ -2277,7 +2286,7 @@ def entries_for_date(entries, date):
 
 
 def manual_line(e):
-    return f"EVČ {label_of(e['evc'], e.get('typ'))}: {e['line']}/{e['order']}"
+    return f"EVČ {label_of(e['evc'], e.get('typ'))}: {e['line']}/{e['order']}"   # 'ZV-A/' = bez poradia
 
 
 def format_manual_list(date, entries):
