@@ -63,7 +63,7 @@ on:
         default: ""
 
       manual_sub:
-        description: "NÁHRADNÝ VOZ (trvalá funkcia): poradie (len číslo, napr. 2). Náhradné vozidlo zadaj do manual_evc a manual_typ"
+        description: "NÁHRADNÝ VOZ (trvalá funkcia): pôvodná linka/poradie pokazeného vozu, napr. ZV-A/32 (alebo len poradie, napr. 2). Náhradné vozidlo zadaj do manual_evc a manual_typ"
         type: string
         default: ""
       manual_sub_broken:

@@ -2332,14 +2332,17 @@ async def send_manual_run(session, notify, date, run, evc, typ=""):
     return text, image
 
 
-def compose_substitute(base_png, vehicle, time_text):
+def compose_substitute(base_png, vehicle, time_text, flank_png=None):
     """Pod obrázok vypravenia (karta alebo obrázok linky) dopíše 'NÁHRADNÝ VOZ:', typ a EVČ vozidla a menším
-    písmom 'PREDPOKLADANÝ ČAS HRADENIA <čas>'. Vráti PNG alebo None."""
+    písmom 'PREDPOKLADANÝ ČAS HRADENIA <čas>'. flank_png = výstražný trojuholník, ktorý sa dá po bokoch
+    (pri obrázku linky vedľa linky, pri karte vedľa nadpisu). Vráti PNG alebo None."""
     try:
         from PIL import Image, ImageDraw
         base = Image.open(io.BytesIO(base_png)).convert("RGBA")
         opaque = base.size == tuple(CARD_SIZE)   # karta má plné pozadie, obrázok linky je priehľadný
-        w = max(base.width, 720)
+        flank = Image.open(io.BytesIO(flank_png)).convert("RGBA") if flank_png else None
+        w = max(base.width + (2 * (base.height + 30) if flank and not opaque else 0), 720)
+
         def fit(text, size):   # zmenší písmo, aby sa riadok zmestil na šírku
             f = load_font(size)
             while size > 20 and f.getlength(text) > w - 60:
@@ -2365,7 +2368,17 @@ def compose_substitute(base_png, vehicle, time_text):
         img.alpha_composite(base, ((w - base.width) // 2, 0))
         draw = ImageDraw.Draw(img)
         y = base.height + pad
-        for (t, f), h in zip(lines, heights):
+
+        def tri(height, cy_top):   # trojuholník vľavo aj vpravo, vysoký `height`, od y = cy_top
+            t = flank.resize((max(1, round(flank.width * height / flank.height)), height), Image.LANCZOS)
+            img.alpha_composite(t, (30, cy_top))
+            img.alpha_composite(t, (w - 30 - t.width, cy_top))
+
+        if flank and not opaque:   # linka s poradím medzi dvoma výstrahami
+            tri(base.height, 0)
+        for n, ((t, f), h) in enumerate(zip(lines, heights)):
+            if flank and opaque and n == 0:   # karta: výstrahy po bokoch nadpisu
+                tri(h + 20, y - 10)
             draw.text((w // 2, y), t, font=f, fill="white", anchor="mt", stroke_width=3, stroke_fill=(30, 30, 30, 255))
             y += h + gap
         out = io.BytesIO()
@@ -2376,17 +2389,35 @@ def compose_substitute(base_png, vehicle, time_text):
         return None
 
 
-async def send_substitute(session, notify, date, order, evc, typ, time_text, broken=""):
-    """Ručné hlásenie náhradného vozu (trvalá funkcia, bez imhd.sk): trojuholník s poradím, pod ním
-    NÁHRADNÝ VOZ: typ a EVČ a predpokladaný čas hradenia. Tematický podklad, ak ho EVČ má."""
-    badge = local_line_image("⚠")
-    # tematický podklad podľa pokazeného vozidla (broken); ak nie je zadané, podľa náhradného
-    text, image = run_card(badge, date, "⚠", order, CARD_STYLES.get(broken or evc), heading="Náhradný voz")
+def parse_sub(text):
+    """'ZV-A/32' -> ('ZV-A', '32'); '32' alebo '/32' -> (None, '32') (bez pôvodnej linky je v strede trojuholník)."""
+    m = re.fullmatch(r"\s*(\S*?)\s*/\s*(\d{1,3})\s*", text or "") or re.fullmatch(r"\s*()(\d{1,3})\s*", text or "")
+    if not m:
+        raise ValueError(f"Náhradný voz: '{text}' nerozumiem. Zadaj poradie (2) alebo pôvodnú linku a poradie (ZV-A/32).")
+    return (m[1] or None), m[2]
+
+
+async def send_substitute(session, notify, date, sub, evc, typ, time_text, broken=""):
+    """Ručné hlásenie náhradného vozu (trvalá funkcia, bez imhd.sk). sub = 'linka/poradie' pokazeného vozu
+    (alebo len poradie). Obrázok: [výstraha] pôvodná linka /poradie [výstraha], pod tým NÁHRADNÝ VOZ:, typ a EVČ
+    a predpokladaný čas hradenia. Tematický podklad, ak ho má EVČ pokazeného vozu."""
+    line, order = parse_sub(sub)
+    warn = local_line_image("⚠")
+    badge = await fetch_line_image(session, line, {}) if line else None
+    style = CARD_STYLES.get(broken or evc)
+    if badge:   # pôvodná linka v strede a výstrahy po bokoch
+        text, image = run_card(badge, date, line, order, style, heading="Náhradný voz")
+        flank = warn
+    else:       # bez linky je výstraha sama v strede
+        text, image = run_card(warn, date, "⚠", order, style, heading="Náhradný voz")
+        flank = None
+        if line:
+            text += f", linka **{line}**"
     if broken:
         text += f" (za pokazený voz **{broken}**)"
     vehicle = " ".join(x for x in (typ, evc) if x)
-    if badge and image:
-        image = compose_substitute(image, vehicle, time_text) or image
+    if image and warn:
+        image = compose_substitute(image, vehicle, time_text, flank) or image
     else:
         text += f" – náhradný voz {vehicle}" + (f", predpokladaný čas hradenia {time_text}" if time_text else "")
     await notify(IMHD_CHANNEL_ID, f"Náhradný voz {label_of(evc, typ)}", text, None, image)
@@ -2408,7 +2439,12 @@ async def run_manual(args):
             nad = parse_manual_nad(args.nad)
         except ValueError as e:
             raise SystemExit(str(e))
-    sub = (args.sub or "").strip().lstrip("/")
+    sub = (args.sub or "").strip()
+    if sub:
+        try:
+            parse_sub(sub)
+        except ValueError as e:
+            raise SystemExit(str(e))
     if not (run or remove or args.list or nad or sub):
         raise SystemExit("Nie je čo robiť: zadaj linku/poradie (--run), náhradný voz (--sub), NAD (--nad), čo zmazať (--remove) alebo --list.")
     evc = (args.evc or "").strip().lstrip("#").strip()
@@ -2502,8 +2538,8 @@ if __name__ == "__main__":
     ap.add_argument("--run", default=os.getenv("MANUAL_RUN", ""), help="s --manual: linka/poradie, napr. 91/1")
     ap.add_argument("--evc", default=os.getenv("MANUAL_EVC", ""), help="s --manual: evidenčné číslo vozidla")
     ap.add_argument("--typ", default=os.getenv("MANUAL_TYP", ""), help="s --manual: typ vozidla, napr. T2")
-    ap.add_argument("--sub", default=os.getenv("MANUAL_SUB", ""), metavar="PORADIE",
-                    help="s --manual: náhradný voz s týmto poradím (--evc, --typ, --time); trvalá funkcia")
+    ap.add_argument("--sub", default=os.getenv("MANUAL_SUB", ""), metavar="LINKA/PORADIE",
+                    help="s --manual: náhradný voz za pokazený voz z tejto linky/poradia, napr. ZV-A/32 (alebo len poradie) (--evc, --typ, --time); trvalá funkcia")
     ap.add_argument("--broken", default=os.getenv("MANUAL_BROKEN", ""), help="s --sub: EVČ pokazeného vozidla (podľa neho sa vyberie podklad)")
     ap.add_argument("--time", default=os.getenv("MANUAL_TIME", ""), help="s --manual --sub: čas hradenia, napr. 4:00-5:00")
     ap.add_argument("--nad", default=os.getenv("MANUAL_NAD", ""), metavar="TEXT",
