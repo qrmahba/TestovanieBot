@@ -91,6 +91,23 @@ async def find_vin_input(page):
     return None, None
 
 
+async def dump_debug(page):
+    """Do logu: adresy rámcov, text, polia a tlačidlá, aby bolo vidieť, čo stránka na GitHube naozaj ukázala."""
+    print("--- DEBUG: adresa:", page.url, "| názov:", await page.title())
+    for fr in page.frames:
+        try:
+            info = await fr.evaluate("""() => ({
+              text: document.body.innerText.slice(0, 1500),
+              inputs: Array.from(document.querySelectorAll('input,textarea,select')).map(e =>
+                [e.tagName, e.type, e.name, e.id, e.placeholder, e.readOnly, (e.value || '').slice(0, 80)].join('|')),
+              buttons: Array.from(document.querySelectorAll('button,[role=button],input[type=submit]')).map(e =>
+                (e.innerText || e.value || '').trim().slice(0, 60))})""")
+        except Exception as e:
+            info = {"chyba": repr(e)}
+        print("--- rámec:", fr.url)
+        print(json.dumps(info, ensure_ascii=False, indent=1))
+
+
 async def fetch_values(vin, debug_prefix="stk_debug"):
     from playwright.async_api import async_playwright
     async with async_playwright() as p:
@@ -124,6 +141,7 @@ async def fetch_values(vin, debug_prefix="stk_debug"):
                         break
                     await page.wait_for_timeout(1000)
             if not values:   # na kontrolu, čo stránka naozaj ukázala
+                await dump_debug(page)
                 with open(f"{debug_prefix}.txt", "w", encoding="utf-8") as f:
                     f.write("\n\n=====\n".join([await frame_text(fr) for fr in page.frames]))
                 try:
