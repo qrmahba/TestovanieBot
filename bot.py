@@ -2222,13 +2222,83 @@ def parse_manual_nad(text):
     return line, sorted(entries, key=lambda e: e[0])
 
 
+def nad_groups(line, entries):
+    """[(poradie, EVČ, typ)] -> [(názov úseku | None, [(poradie, 'EVČ typ')])] podľa NAD_SECTIONS, zoradené podľa poradia.
+    Linky s náhodným poradím (NAD_NOTES) a poradia bez úseku idú do jednej skupiny bez názvu / s upozornením."""
+    groups, order_of = {}, []
+    for order, evc, typ in sorted(entries, key=lambda e: e[0]):
+        if line in NAD_NOTES:
+            title = None
+        else:
+            title = nad_section(line, order) or "Poradie bez priradeného úseku"
+        if title not in groups:
+            groups[title] = []
+            order_of.append(title)
+        groups[title].append((order, label_of(evc, typ)))
+    return [(t, groups[t]) for t in order_of]
+
+
+def render_nad(date, line, badge_png, groups):
+    """Jeden obrázok hlásenia NAD: hore linka a 'NÁHRADNÁ DOPRAVA (dátum)', pod tým úseky a pod každým riadky
+    'poradie  EVČ typ'. Výška sa prispôsobí počtu záznamov. Vráti PNG (priehľadné pozadie) alebo None."""
+    try:
+        from PIL import Image, ImageDraw
+        width, margin = 2000, 96
+        f_title, f_sec, f_row = load_font(124), load_font(96), load_font(104)
+        stroke, dark = 3, (40, 40, 40, 255)
+        badge = None
+        if badge_png:
+            badge = Image.open(io.BytesIO(badge_png)).convert("RGBA")
+            badge = badge.crop(badge.getchannel("A").getbbox() or (0, 0) + badge.size)
+            badge = badge.resize((max(1, round(badge.width * 160 / badge.height)), 160), Image.LANCZOS)
+        title = f"NÁHRADNÁ DOPRAVA ({date})" if badge else f"NÁHRADNÁ DOPRAVA {line} ({date})"
+        x_title = margin + (badge.width + 40 if badge else 0)
+        size = 124
+        while size > 50 and load_font(size).getlength(title) > width - x_title - margin:
+            size -= 4
+        f_title = load_font(size)
+        row_h, sec_h = 124, 120
+        height = 40 + 190 + sum((sec_h if t else 0) + len(r) * row_h + 30 for t, r in groups) + 40
+        img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(img)
+        if badge:
+            img.alpha_composite(badge, (margin, 40 + (160 - badge.height) // 2 + 10))
+        draw.text((x_title, 40 + 130), title, font=f_title, fill="white", anchor="ls",
+                  stroke_width=stroke, stroke_fill=dark)
+        y = 40 + 190
+        for sec, rows in groups:
+            if sec:
+                draw.text((margin, y + 84), sec, font=f_sec, fill=(255, 205, 70, 255), anchor="ls",
+                          stroke_width=stroke, stroke_fill=dark)
+                y += sec_h
+            for order, vehicle in rows:
+                draw.text((margin + 190, y + 88), f"/{order}", font=f_row, fill="white", anchor="rs",
+                          stroke_width=stroke, stroke_fill=dark)
+                draw.text((margin + 230, y + 88), vehicle, font=f_row, fill="white", anchor="ls",
+                          stroke_width=stroke, stroke_fill=dark)
+                y += row_h
+            y += 30
+        out = io.BytesIO()
+        img.save(out, "PNG", optimize=True)
+        return out.getvalue()
+    except Exception:
+        log.exception("Nepodarilo sa zložiť obrázok NAD")
+        return None
+
+
 async def send_manual_nad(session, notify, date, line, entries):
-    """Hlásenie NAD (náhradnej dopravy) v rovnakom vzhľade ako z imhd: jeden záznam = jedna správa, podľa poradia
-    sa z NAD_SECTIONS určí úsek. Nič sa nesťahuje z imhd.sk; bez odkazu na imhd; neukladá sa do zhrnutia."""
+    """Hlásenie NAD (náhradnej dopravy): jedna správa s jedným obrázkom, na ktorom sú všetky poradia, vozidlá
+    a úseky (podľa NAD_SECTIONS). Nič sa nesťahuje z imhd.sk; bez odkazu na imhd; neukladá sa do zhrnutia.
+    Keď sa obrázok nedá zložiť, pošle sa pôvodný text (jedna správa na záznam)."""
     badge = await fetch_line_image(session, line, {})
-    image = (compose_badge_image(badge, left="NAD") if badge else None) or badge
-    for order, evc, typ in entries:
-        await notify(IMHD_CHANNEL_ID, f"NAD {line}", nad_text(line, order, label_of(evc, typ), date), None, image)
+    image = render_nad(date, line, badge, nad_groups(line, entries))
+    if image is None:
+        image = (compose_badge_image(badge, left="NAD") if badge else None) or badge
+        for order, evc, typ in entries:
+            await notify(IMHD_CHANNEL_ID, f"NAD {line}", nad_text(line, order, label_of(evc, typ), date), None, image)
+        return
+    text = f"NAD **{line}**, {date}" + (f"\njazdí: {NAD_NOTES[line]}" if line in NAD_NOTES else "")
+    await notify(IMHD_CHANNEL_ID, f"NAD {line}", text, None, image)
 
 
 MANUAL_STORE = os.getenv("MANUAL_STORE", "manual_runs.json")   # ručne zadané vypravenia (z nich ide zhrnutie dňa)
