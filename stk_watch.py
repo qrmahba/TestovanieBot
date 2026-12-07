@@ -113,13 +113,20 @@ async def fetch_values(vin, debug_prefix="stk_debug"):
     async with async_playwright() as p:
         browser = await p.chromium.launch()
         try:
-            page = await browser.new_page(locale="sk-SK")
+            # certifikát služby na porte 5006 býva chybný, preto ignore_https_errors
+            page = await browser.new_page(locale="sk-SK", ignore_https_errors=True)
+            page.on("requestfailed", lambda r: print("požiadavka zlyhala:", r.url[:150], r.failure))
+            page.on("framenavigated", lambda f: print("rámec:", f.url[:150]))
             await page.goto(URL, wait_until="domcontentloaded", timeout=60000)
             try:
                 await page.wait_for_load_state("networkidle", timeout=15000)
             except Exception:
                 pass
             values = None
+            try:   # cookie lišta môže zakrývať formulár
+                await page.get_by_role("button", name=re.compile("Súhlasím", re.I)).click(timeout=5000)
+            except Exception:
+                pass
             for _ in range(20):   # formulár sa môže načítať dodatočne (iframe, websocket)
                 frame, box = await find_vin_input(page)
                 if box:
