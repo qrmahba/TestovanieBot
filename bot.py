@@ -2599,6 +2599,31 @@ def known_evc_types():
     return types
 
 
+async def geo_diagnostics(session):
+    """Keď zdroj nevráti žiadne vozidlo, do logu vypíše, čo vrstva obsahuje (počty podľa polí, čas poslednej úpravy)."""
+    base = GEO_URL.rsplit("/query", 1)[0]
+    async def get(url, **params):
+        try:
+            async with session.get(url, params={"f": "json", **params}) as r:
+                return await r.json(content_type=None)
+        except Exception as e:
+            return {"chyba": repr(e)}
+    for name, where in (("všetky", "1=1"), ("vehiclenumber", "vehiclenumber IS NOT NULL"),
+                        ("routenumber", "routenumber IS NOT NULL"), ("lastmodified", "lastmodified IS NOT NULL"),
+                        ("gpslatitude", "gpslatitude IS NOT NULL"), ("updateage", "updateage IS NOT NULL")):
+        log.info("Geoportál počet [%s]: %s", name, await get(base + "/query", where=where, returnCountOnly="true"))
+    meta = await get(base)
+    keep = {k: meta.get(k) for k in ("currentVersion", "editingInfo", "timeInfo", "serviceItemId", "hasStaticData",
+                                     "supportsAppend", "maxRecordCount", "isDataVersioned", "modelName", "extent")}
+    log.info("Geoportál vrstva: %s", json.dumps(keep, ensure_ascii=False)[:1500])
+    info = await get(base.rsplit("/", 1)[0])
+    log.info("Geoportál služba: %s", json.dumps({k: info.get(k) for k in ("serviceDescription", "description",
+             "copyrightText", "capabilities", "editorTrackingInfo")}, ensure_ascii=False)[:1200])
+    last = await get(base + "/query", where="1=1", outFields="objectid", orderByFields="objectid DESC",
+                     resultRecordCount="3", returnGeometry="false")
+    log.info("Geoportál posledné objectid: %s", json.dumps(last.get("features"), ensure_ascii=False)[:400])
+
+
 async def fetch_live_vehicles(session):
     """Všetky aktuálne vozidlá z otvorených dát hl. m. Bratislavy (ArcGIS FeatureServer mhd_vozidla, ~30 s obnova).
     Jedna požiadavka (maxRecordCount 10000). Vráti zoznam atribútov; pri chybe výnimku RuntimeError."""
@@ -2615,6 +2640,8 @@ async def fetch_live_vehicles(session):
     log.info("Geoportál: kľúče odpovede %s, %d záznamov (prekročený limit: %s), ukážka: %s", sorted(data), len(feats),
              data.get("exceededTransferLimit"),
              json.dumps(feats[:3], ensure_ascii=False)[:1200])
+    if not feats:
+        await geo_diagnostics(session)
     return [f.get("attributes") or {} for f in feats]
 
 
