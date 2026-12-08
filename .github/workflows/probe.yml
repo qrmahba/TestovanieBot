@@ -1,0 +1,19 @@
+name: probe
+on: workflow_dispatch
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: |
+          UA="TestovanieBot-probe (hobby; kontakt qrmahba@gmail.com)"
+          for u in "https://opendata.bratislava.sk/page/openapi" "https://opendata.bratislava.sk/en/dataset/show/api-mhd-pristup" "https://opendata.bratislava.sk/dataset/show/api-mhd-pristup"; do
+            echo "=================== $u"; curl -sS -m 20 -A "$UA" -L -w "\n[HTTP %{http_code} %{content_type}]\n" "$u" | sed -e 's/<script[^>]*>.*<\/script>//g' | python3 -c "
+import sys,re,html
+t=sys.stdin.read()
+body=re.sub(r'<style.*?</style>|<script.*?</script>','',t,flags=re.S)
+txt=html.unescape(re.sub(r'<[^>]+>',' ',body)); txt=re.sub(r'\s+',' ',txt)
+print(txt[:3500]); print('LINKS:', sorted(set(re.findall(r'href=\"([^\"]*(?:api|mhd|doprav|swagger|openapi|key|kluc)[^\"]*)\"',t,flags=re.I)))[:25])"
+          done
+          echo "=================== mhdspoje map"
+          curl -sS -m 20 -A "$UA" "https://www.mhdspoje.cz/dpb/?page=8" | grep -io 'src="[^"]*\.js[^"]*"\|[a-z_/.-]*\.php[^"'"'"' )]*' | sort -u | head -30
