@@ -2599,6 +2599,10 @@ def known_evc_types():
     return types
 
 
+class GeoEmpty(RuntimeError):
+    """Vrstva mhd_vozidla je dostupná, ale neobsahuje žiadne vozidlo (všetky záznamy sú prázdne)."""
+
+
 async def geo_diagnostics(session):
     """Keď zdroj nevráti žiadne vozidlo, do logu vypíše, čo vrstva obsahuje (počty podľa polí, čas poslednej úpravy)."""
     base = GEO_URL.rsplit("/query", 1)[0]
@@ -2622,6 +2626,8 @@ async def geo_diagnostics(session):
     last = await get(base + "/query", where="1=1", outFields="objectid", orderByFields="objectid DESC",
                      resultRecordCount="3", returnGeometry="false")
     log.info("Geoportál posledné objectid: %s", json.dumps(last.get("features"), ensure_ascii=False)[:400])
+    return {"total": (await get(base + "/query", where="1=1", returnCountOnly="true")).get("count"),
+            "edit": (meta.get("editingInfo") or {}).get("lastEditDate")}
 
 
 async def fetch_live_vehicles(session):
@@ -2641,7 +2647,7 @@ async def fetch_live_vehicles(session):
              data.get("exceededTransferLimit"),
              json.dumps(feats[:3], ensure_ascii=False)[:1200])
     if not feats:
-        await geo_diagnostics(session)
+        raise GeoEmpty(await geo_diagnostics(session))
     return [f.get("attributes") or {} for f in feats]
 
 
@@ -2745,6 +2751,15 @@ async def run_manual(args):
         if rnd:   # náhodné vozidlo z otvorených dát mesta (nie z imhd.sk); nič sa nezapisuje
             try:
                 await send_random_vehicle(session, notify)
+            except GeoEmpty as e:
+                info = e.args[0] or {}
+                edit = info.get("edit")
+                when = datetime.fromtimestamp(edit / 1000, timezone.utc).strftime("%d.%m.%Y") if edit else "neznámy"
+                await notify(IMHD_CHANNEL_ID, "Náhodné vozidlo: zdroj je prázdny",
+                             f"Vrstva `mhd_vozidla` na geoportal.bratislava.sk je dostupná, ale **neobsahuje žiadne vozidlo**: "
+                             f"má {info.get('total', '?')} záznamov a v žiadnom nie je číslo vozidla, linka ani poloha "
+                             f"(všetko `null`). Posledná úprava vrstvy: **{when}**. Živé polohy z tohto zdroja teraz nejdú.",
+                             None)
             except RuntimeError as e:
                 log.error("%s", e)
                 await notify(IMHD_CHANNEL_ID, "⚠️ Náhodné vozidlo", str(e)[:1500], None)
