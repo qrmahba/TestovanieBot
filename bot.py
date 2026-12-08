@@ -2610,7 +2610,10 @@ async def fetch_live_vehicles(session):
         raise RuntimeError(f"geoportál sa nepodarilo načítať: {e!r}") from e
     if "error" in data:
         raise RuntimeError(f"geoportál vrátil chybu: {data['error']}")
-    return [f.get("attributes") or {} for f in data.get("features", [])]
+    feats = data.get("features", [])
+    log.info("Geoportál: kľúče odpovede %s, %d záznamov, ukážka: %s", sorted(data), len(feats),
+             json.dumps(feats[:3], ensure_ascii=False)[:1200])
+    return [f.get("attributes") or {} for f in feats]
 
 
 def describe_vehicle(v, types=None, now=None):
