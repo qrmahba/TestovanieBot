@@ -2602,7 +2602,8 @@ def known_evc_types():
 async def fetch_live_vehicles(session):
     """Všetky aktuálne vozidlá z otvorených dát hl. m. Bratislavy (ArcGIS FeatureServer mhd_vozidla, ~30 s obnova).
     Jedna požiadavka (maxRecordCount 10000). Vráti zoznam atribútov; pri chybe výnimku RuntimeError."""
-    params = {"where": "1=1", "outFields": "*", "returnGeometry": "false", "f": "json"}
+    # vrstva obsahuje tisíce prázdnych záznamov (samé null), preto sa pýtame len na vyplnené vozidlá
+    params = {"where": "vehiclenumber IS NOT NULL", "outFields": "*", "returnGeometry": "false", "f": "json"}
     try:
         async with session.get(GEO_URL, params=params) as r:
             data = await r.json(content_type=None)
@@ -2611,7 +2612,8 @@ async def fetch_live_vehicles(session):
     if "error" in data:
         raise RuntimeError(f"geoportál vrátil chybu: {data['error']}")
     feats = data.get("features", [])
-    log.info("Geoportál: kľúče odpovede %s, %d záznamov, ukážka: %s", sorted(data), len(feats),
+    log.info("Geoportál: kľúče odpovede %s, %d záznamov (prekročený limit: %s), ukážka: %s", sorted(data), len(feats),
+             data.get("exceededTransferLimit"),
              json.dumps(feats[:3], ensure_ascii=False)[:1200])
     return [f.get("attributes") or {} for f in feats]
 
