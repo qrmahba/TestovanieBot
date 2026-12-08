@@ -68,9 +68,10 @@ import os
 import re
 import sqlite3
 import time
+import random
 import unicodedata
 import xml.etree.ElementTree as ET
-from datetime import datetime
+from datetime import datetime, timezone
 from urllib.parse import quote, unquote, urljoin
 from zoneinfo import ZoneInfo
 
@@ -2583,6 +2584,76 @@ async def send_substitute(session, notify, date, sub, evc, typ, time_text, broke
     return text, image
 
 
+GEO_URL = "https://geoportal.bratislava.sk/hSite/rest/services/Hosted/mhd_vozidla/FeatureServer/0/query"
+GEO_ROUTE_TYPES = {0: "električka", 3: "autobus", 11: "trolejbus"}   # GTFS číselník; neznáma hodnota sa vypíše tak, ako je
+
+
+def known_evc_types():
+    """EVČ -> typ vozidla z watch_evc.txt (riadky 'EVČ (Typ)'); zdroj živých polôh typ vozidla neobsahuje."""
+    types = {}
+    if os.path.exists(EVC_WATCH_FILE):
+        for raw in open(EVC_WATCH_FILE, encoding="utf-8-sig"):
+            m = re.match(r"\s*#?(\w+)\s*\(([^)]*)\)", raw)
+            if m and not raw.lstrip().startswith("#"):
+                types[m[1]] = m[2].strip()
+    return types
+
+
+async def fetch_live_vehicles(session):
+    """Všetky aktuálne vozidlá z otvorených dát hl. m. Bratislavy (ArcGIS FeatureServer mhd_vozidla, ~30 s obnova).
+    Jedna požiadavka (maxRecordCount 10000). Vráti zoznam atribútov; pri chybe výnimku RuntimeError."""
+    params = {"where": "1=1", "outFields": "*", "returnGeometry": "false", "f": "json"}
+    try:
+        async with session.get(GEO_URL, params=params) as r:
+            data = await r.json(content_type=None)
+    except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:
+        raise RuntimeError(f"geoportál sa nepodarilo načítať: {e!r}") from e
+    if "error" in data:
+        raise RuntimeError(f"geoportál vrátil chybu: {data['error']}")
+    return [f.get("attributes") or {} for f in data.get("features", [])]
+
+
+def describe_vehicle(v, types=None, now=None):
+    """Atribúty jedného vozidla -> (EVČ, typ, linka, text správy). Smer = routename (iný údaj zdroj nemá)."""
+    types = known_evc_types() if types is None else types
+    evc = str(v.get("vehiclenumber") or "").strip().lstrip("#")
+    mode = GEO_ROUTE_TYPES.get(v.get("routetype")) or v.get("mode") or (
+        f"typ dopravy {v.get('routetype')}" if v.get("routetype") is not None else "")
+    typ = types.get(evc, "")
+    line = str(v.get("routenumber") if v.get("routenumber") not in (None, 0) else "").strip()
+    rows = [f"**EVČ:** {evc or '?'}" + (f" ({typ})" if typ else " (model vozidla zdroj neuvádza)"),
+            f"**Doprava:** {mode or '?'}",
+            f"**Linka:** {line or '?'}",
+            f"**Smer / trasa:** {v.get('routename') or '?'}",
+            "**Poradie:** zdroj ho neposkytuje"]
+    lat, lon = v.get("gpslatitude"), v.get("gpslongitude")
+    if lat is not None and lon is not None:
+        rows.append(f"**Poloha:** [{lat:.5f}, {lon:.5f}](https://www.google.com/maps?q={lat},{lon})")
+    ts = v.get("lastmodified")
+    if isinstance(ts, (int, float)):
+        t = datetime.fromtimestamp(ts / 1000, timezone.utc).astimezone(local_now().tzinfo)
+        rows.append(f"**Posledná aktualizácia:** {t:%H:%M:%S}" +
+                    (f" (vek údaja {v['updateage']:g} s)" if isinstance(v.get("updateage"), (int, float)) else ""))
+    return evc, typ, line, "\n".join(rows)
+
+
+async def send_random_vehicle(session, notify, vehicles=None):
+    """Ručne: vyberie náhodné vozidlo z živých polôh a pošle EVČ, typ, linku, smer a polohu (+ obrázok linky/karta)."""
+    vehicles = await fetch_live_vehicles(session) if vehicles is None else vehicles
+    vehicles = [v for v in vehicles if str(v.get("vehiclenumber") or "").strip()]
+    if not vehicles:
+        await notify(IMHD_CHANNEL_ID, "Náhodné vozidlo", "Zdroj živých polôh teraz nevrátil žiadne vozidlo.", None)
+        return None
+    fresh = [v for v in vehicles if isinstance(v.get("updateage"), (int, float)) and v["updateage"] <= 600]
+    v = random.choice(fresh or vehicles)
+    evc, typ, line, text = describe_vehicle(v)
+    badge = await fetch_line_image(session, line, {}) if line else None
+    image = run_card(badge, today_str(), line, "", CARD_STYLES.get(evc), heading="Náhodné vozidlo")[1] if badge else None
+    await notify(IMHD_CHANNEL_ID, f"Náhodné vozidlo EVČ {label_of(evc, typ)}",
+                 text + f"\n\n_(z {len(vehicles)} vozidiel práve v prevádzke)_", None, image)
+    return v
+
+
 async def run_manual(args):
     """Ručné záznamy: --run (pošle kartu a zapíše do zhrnutia), --remove (zmaže podľa čísel zo zoznamu),
     --list (vypíše záznamy dňa). Dá sa kombinovať; poradie: zmazať, pridať, vypísať."""
@@ -2604,8 +2675,9 @@ async def run_manual(args):
             parse_sub(sub)
         except ValueError as e:
             raise SystemExit(str(e))
-    if not (run or remove or args.list or nad or sub):
-        raise SystemExit("Nie je čo robiť: zadaj linku/poradie (--run), náhradný voz (--sub), NAD (--nad), čo zmazať (--remove) alebo --list.")
+    rnd = getattr(args, "random", False)
+    if not (run or remove or args.list or nad or sub or rnd):
+        raise SystemExit("Nie je čo robiť: zadaj linku/poradie (--run), náhradný voz (--sub), NAD (--nad), --random, čo zmazať (--remove) alebo --list.")
     evc = (args.evc or "").strip().lstrip("#").strip()
     if (run or sub) and not evc:
         raise SystemExit("Chýba evidenčné číslo vozidla (--evc).")
@@ -2638,6 +2710,12 @@ async def run_manual(args):
                 new = record_manual_run(date, run, evc, typ)
                 log.info("Zapísané do %s%s", MANUAL_STORE, "" if new else " (rovnaký záznam tam už bol)")
             log.info("Ručné vypravenie %s %s/%s, EVČ %s: hotovo (imhd.sk sa nevolalo)", date, run[0], run[1], evc)
+        if rnd:   # náhodné vozidlo z otvorených dát mesta (nie z imhd.sk); nič sa nezapisuje
+            try:
+                await send_random_vehicle(session, notify)
+            except RuntimeError as e:
+                log.error("%s", e)
+                await notify(IMHD_CHANNEL_ID, "⚠️ Náhodné vozidlo", str(e)[:1500], None)
         if sub:   # trvalá funkcia: nezapisuje sa do zhrnutia dňa
             await send_substitute(session, notify, date, sub, evc, typ, " ".join((args.time or "").split()),
                                   (args.broken or "").strip().lstrip("#"))
@@ -2697,6 +2775,8 @@ if __name__ == "__main__":
     ap.add_argument("--run", default=os.getenv("MANUAL_RUN", ""), help="s --manual: linka/poradie, napr. 91/1")
     ap.add_argument("--evc", default=os.getenv("MANUAL_EVC", ""), help="s --manual: evidenčné číslo vozidla")
     ap.add_argument("--typ", default=os.getenv("MANUAL_TYP", ""), help="s --manual: typ vozidla, napr. T2")
+    ap.add_argument("--random", action="store_true", default=os.getenv("MANUAL_RANDOM", "") == "true",
+                    help="s --manual: pošle náhodné vozidlo z živých polôh (geoportal.bratislava.sk): EVČ, typ, linka, smer")
     ap.add_argument("--sub", default=os.getenv("MANUAL_SUB", ""), metavar="LINKA/PORADIE",
                     help="s --manual: náhradný voz za pokazený voz z tejto linky/poradia, napr. ZV-A/32 (alebo len poradie) (--evc, --typ, --time); trvalá funkcia")
     ap.add_argument("--broken", default=os.getenv("MANUAL_BROKEN", ""), help="s --sub: EVČ pokazeného vozidla (podľa neho sa vyberie podklad)")

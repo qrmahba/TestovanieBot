@@ -66,6 +66,10 @@ on:
         type: string
         default: ""
 
+      manual_random:
+        description: "Náhodné vozidlo: z živých polôh DPB (otvorené dáta mesta) vyberie náhodný voz a pošle EVČ, typ, linku, smer a polohu (nepoužíva imhd.sk)"
+        type: boolean
+        default: false
       manual_sub:
         description: "NÁHRADNÝ VOZ (trvalá funkcia): pôvodná linka/poradie pokazeného vozu, napr. ZV-A/32 (alebo len poradie, napr. 2). Náhradné vozidlo zadaj do manual_evc a manual_typ"
         type: string
@@ -87,7 +91,7 @@ jobs:
   manual:
     # Ručné vypravenie: žiadne požiadavky na imhd.sk, nesiaha na stav ani na plánovač.
     # Má vlastnú frontu, aby ho nezrušila ďalšia plánovaná kontrola (tá by ho ako čakajúci beh nahradila).
-    if: ${{ !!inputs.manual_run || !!inputs.manual_nad || !!inputs.manual_sub || !!inputs.manual_remove || inputs.manual_list }}
+    if: ${{ !!inputs.manual_run || !!inputs.manual_nad || !!inputs.manual_sub || inputs.manual_random || !!inputs.manual_remove || inputs.manual_list }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
@@ -119,6 +123,7 @@ jobs:
           MANUAL_REMOVE: ${{ inputs.manual_remove }}
           MANUAL_NAD: ${{ inputs.manual_nad }}
           MANUAL_SUB: ${{ inputs.manual_sub }}
+          MANUAL_RANDOM: ${{ inputs.manual_random }}
           MANUAL_BROKEN: ${{ inputs.manual_sub_broken }}
           MANUAL_TIME: ${{ inputs.manual_sub_time }}
         run: python bot.py --manual ${{ inputs.manual_list && '--list' || '' }}
@@ -133,7 +138,7 @@ jobs:
     # Beží, keď nie je vyplnené ručné vypravenie. Ak je vyplnené aj zaškrtnuté `summary`, beží po úlohe manual
     # (needs), takže zhrnutie dňa už obsahuje práve zadanú službu.
     needs: manual
-    if: ${{ !cancelled() && ((!inputs.manual_run && !inputs.manual_nad && !inputs.manual_sub && !inputs.manual_remove && !inputs.manual_list) || inputs.summary) }}
+    if: ${{ !cancelled() && ((!inputs.manual_run && !inputs.manual_nad && !inputs.manual_sub && !inputs.manual_random && !inputs.manual_remove && !inputs.manual_list) || inputs.summary) }}
     runs-on: ubuntu-latest
     timeout-minutes: 150
     concurrency:
