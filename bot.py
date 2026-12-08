@@ -593,18 +593,43 @@ def local_line_image(line):
         return None
 
 
+COMMONS_GAP = float(os.getenv("COMMONS_GAP", "0.6"))   # minimálny odstup medzi požiadavkami na Wikimedia Commons (s)
+_commons = {"lock": None, "last": 0.0}
+
+
 async def load_line_image(session, line):
     local = local_line_image(line)
     if local:
         return local
-    try:
-        name = LINE_IMG_NAMES.get(line.upper(), line)
-        async with session.get(LINE_IMG_URL.format(line=quote(name))) as r:
-            if r.status == 200 and r.content_type.startswith("image/") and "svg" not in r.content_type:
-                return await r.read()
-            log.warning("Obrázok linky %s: HTTP %s %s", line, r.status, r.content_type)
-    except (aiohttp.ClientError, asyncio.TimeoutError) as e:
-        log.warning("Obrázok linky %s: %r", line, e)
+    name = LINE_IMG_NAMES.get(line.upper(), line)
+    if _commons["lock"] is None:
+        _commons["lock"] = asyncio.Lock()
+    for attempt in range(4):
+        try:
+            async with _commons["lock"]:   # po jednej s odstupom, inak Commons vracia 429 (príliš veľa požiadaviek)
+                wait = _commons["last"] + COMMONS_GAP - time.monotonic()
+                if wait > 0:
+                    await asyncio.sleep(wait)
+                try:
+                    r = await session.get(LINE_IMG_URL.format(line=quote(name)))
+                finally:
+                    _commons["last"] = time.monotonic()
+            async with r:
+                if r.status == 200 and r.content_type.startswith("image/") and "svg" not in r.content_type:
+                    return await r.read()
+                if r.status in (429, 500, 502, 503, 504) and attempt < 3:
+                    try:
+                        delay = min(float(r.headers.get("Retry-After", "")), 30)
+                    except ValueError:
+                        delay = 2 * (attempt + 1)
+                    log.info("Obrázok linky %s: HTTP %s, skúsim znova o %.0f s", line, r.status, delay)
+                    await asyncio.sleep(delay)
+                    continue
+                log.warning("Obrázok linky %s: HTTP %s %s", line, r.status, r.content_type)
+                return None
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            log.warning("Obrázok linky %s: %r", line, e)
+            return None
     return None
 
 
@@ -808,6 +833,7 @@ XMAS_FROM = os.getenv("XMAS_FROM", "05:40")        # automaticky pri prvom prebu
 XMAS_TO = os.getenv("XMAS_TO", "12:00")            # ... najneskôr do tohto
 XMAS_DEBUG = "xmas_debug.html"                     # uložená stránka, keď sa niečo nepodarí prečítať
 XMAS_TYPES = ("Električka", "Trolejbus", "Autobus")  # stĺpce tabuľky na stránke
+XMAS_MAX_DAYS = 10                                 # viac dní sa pošle ako ďalšia správa s ďalšou tabuľkou
 XMAS_COLUMNS = ("215", "7402", "6833", "4927")     # stĺpce nášho obrázka
 XMAS_LOGO = "logo_vianoce.png"                     # logo Bratislavské Vianoce (styles/) v ľavom hornom rohu tabuľky
 DAY_NAMES = ("Pondelok", "Utorok", "Streda", "Štvrtok", "Piatok", "Sobota", "Nedeľa")
@@ -1154,7 +1180,10 @@ async def send_xmas(session, db, notify, manual=False, extra=None):
         lines = sorted({e["line"] for row in rows for evc in XMAS_COLUMNS for e in row[evc]})
         images = {line: await fetch_line_image(session, line, cache) for line in lines}
         note = ("⚠️ " + "\n⚠️ ".join(problems[:10])) if problems else ""
-        await notify(IMHD_CHANNEL_ID, "Vianočná výprava", note, XMAS_URL, render_xmas(rows, images))
+        parts = [rows[i:i + XMAS_MAX_DAYS] for i in range(0, len(rows), XMAS_MAX_DAYS)]   # tabuľka má byť čitateľná
+        for n, part in enumerate(parts, start=1):
+            await notify(IMHD_CHANNEL_ID, "Vianočná výprava" + (f" ({n}/{len(parts)})" if len(parts) > 1 else ""),
+                         note if n == 1 else "", XMAS_URL, render_xmas(part, images))
         if not manual:
             meta_set(db, "xmas_date", today)
     elif manual or meta_get(db, "xmas_warned") != today:  # pri automatike varuj raz denne, skúša sa ďalej
