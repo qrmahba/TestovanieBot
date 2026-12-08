@@ -67,7 +67,7 @@ on:
         default: ""
 
       manual_random:
-        description: "Náhodné vozidlo: z živých polôh DPB (otvorené dáta mesta) vyberie náhodný voz a pošle EVČ, typ, linku, smer a polohu (nepoužíva imhd.sk)"
+        description: "5 náhodných vozidiel: z živých polôh DPB (otvorené dáta mesta) pošle na Discord EVČ, typ, linku, smer a polohu (nepoužíva imhd.sk)"
         type: boolean
         default: false
       manual_sub:

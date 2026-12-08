@@ -2675,21 +2675,26 @@ def describe_vehicle(v, types=None, now=None):
     return evc, typ, line, "\n".join(rows)
 
 
-async def send_random_vehicle(session, notify, vehicles=None):
-    """Ručne: vyberie náhodné vozidlo z živých polôh a pošle EVČ, typ, linku, smer a polohu (+ obrázok linky/karta)."""
+async def send_random_vehicle(session, notify, vehicles=None, count=5):
+    """Ručne: vyberie náhodné vozidlá z živých polôh a každé pošle zvlášť: EVČ, typ, linku, smer a polohu (+ karta)."""
     vehicles = await fetch_live_vehicles(session) if vehicles is None else vehicles
-    vehicles = [v for v in vehicles if str(v.get("vehiclenumber") or "").strip()]
-    if not vehicles:
+    unique = {str(v.get("vehiclenumber") or "").strip(): v for v in vehicles}   # každý voz len raz
+    unique.pop("", None)
+    if not unique:
         await notify(IMHD_CHANNEL_ID, "Náhodné vozidlo", "Zdroj živých polôh teraz nevrátil žiadne vozidlo.", None)
-        return None
-    fresh = [v for v in vehicles if isinstance(v.get("updateage"), (int, float)) and v["updateage"] <= 600]
-    v = random.choice(fresh or vehicles)
-    evc, typ, line, text = describe_vehicle(v)
-    badge = await fetch_line_image(session, line, {}) if line else None
-    image = run_card(badge, today_str(), line, "", CARD_STYLES.get(evc), heading="Náhodné vozidlo")[1] if badge else None
-    await notify(IMHD_CHANNEL_ID, f"Náhodné vozidlo EVČ {label_of(evc, typ)}",
-                 text + f"\n\n_(z {len(vehicles)} vozidiel práve v prevádzke)_", None, image)
-    return v
+        return []
+    fresh = [v for v in unique.values() if isinstance(v.get("updateage"), (int, float)) and v["updateage"] <= 600]
+    pool = fresh or list(unique.values())
+    chosen = random.sample(pool, min(count, len(pool)))
+    badges = {}
+    for i, v in enumerate(chosen, 1):
+        evc, typ, line, text = describe_vehicle(v)
+        badge = await fetch_line_image(session, line, badges) if line else None
+        image = run_card(badge, today_str(), line, "", CARD_STYLES.get(evc), heading="Náhodné vozidlo")[1] if badge else None
+        note = "" if fresh else "\n⚠️ Údaj je starší ako 10 minút alebo má neznámy vek."
+        await notify(IMHD_CHANNEL_ID, f"Náhodné vozidlo {i}/{len(chosen)}: EVČ {label_of(evc, typ)}",
+                     text + note + f"\n\n_(z {len(unique)} vozidiel v zdroji)_", None, image)
+    return chosen
 
 
 async def run_manual(args):
@@ -2823,7 +2828,7 @@ if __name__ == "__main__":
     ap.add_argument("--evc", default=os.getenv("MANUAL_EVC", ""), help="s --manual: evidenčné číslo vozidla")
     ap.add_argument("--typ", default=os.getenv("MANUAL_TYP", ""), help="s --manual: typ vozidla, napr. T2")
     ap.add_argument("--random", action="store_true", default=os.getenv("MANUAL_RANDOM", "") == "true",
-                    help="s --manual: pošle náhodné vozidlo z živých polôh (geoportal.bratislava.sk): EVČ, typ, linka, smer")
+                    help="s --manual: pošle 5 náhodných vozidiel z živých polôh (geoportal.bratislava.sk): EVČ, typ, linka, smer")
     ap.add_argument("--sub", default=os.getenv("MANUAL_SUB", ""), metavar="LINKA/PORADIE",
                     help="s --manual: náhradný voz za pokazený voz z tejto linky/poradia, napr. ZV-A/32 (alebo len poradie) (--evc, --typ, --time); trvalá funkcia")
     ap.add_argument("--broken", default=os.getenv("MANUAL_BROKEN", ""), help="s --sub: EVČ pokazeného vozidla (podľa neho sa vyberie podklad)")
