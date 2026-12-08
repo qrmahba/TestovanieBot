@@ -1033,7 +1033,7 @@ def render_xmas(rows, images):
     def draw_entry(entry, left, right, cy, badge_h, font_size, prefix_x=None):
         font = load_font(font_size)
         png = images.get(entry["line"])
-        badge, label = None, f"/{entry['order'] or '?'}"
+        badge, label = None, (f"/{entry['order']}" if entry["order"] else ("" if entry["order"] == "" else "/?"))
         if png:
             badge = open_rgba(io.BytesIO(png))
             badge = badge.resize((max(1, round(badge.width * badge_h / badge.height)), badge_h), Image.LANCZOS)
@@ -1088,7 +1088,56 @@ def xmas_due(db, now=None):
             and meta_get(db, "xmas_date") != now.strftime("%Y-%m-%d"))
 
 
-async def send_xmas(session, db, notify, manual=False):
+def parse_xmas_manual(text):
+    """Ručne pridané dni vianočnej výpravy. Tvar: '7.12.2026 4927 1/1 215 2/1 + 8.12.2026 6833 91/3 215 -'
+    (dni oddelené +; za dátumom EVČ a k nemu linka/poradie, viac behov vozidla za sebou; '-' = v ten deň nejazdí;
+    'ZV-A/' = linka bez poradia). Vráti {(rok, mesiac, deň): {evc: [záznamy]}}; chyba -> ValueError."""
+    days = {}
+    for chunk in re.split(r"\+", text or ""):
+        tokens = chunk.split()
+        if not tokens:
+            continue
+        date = parse_manual_date(tokens[0])
+        key = tuple(int(v) for v in date.split(".")[::-1])
+        cols = days.setdefault(key, {})
+        evc = None
+        for tok in tokens[1:]:
+            if "/" in tok and evc:
+                line, order = parse_manual_run(tok)
+                cols[evc].append({"line": line, "order": order, "prefix": "", "morning": False, "historic": False})
+            elif tok == "-" and evc:
+                continue
+            elif "/" not in tok and tok != "-":
+                evc = tok.lstrip("#")
+                if evc not in XMAS_COLUMNS:
+                    raise ValueError(f"EVČ '{evc}' nie je v tabuľke (sú tam {', '.join(XMAS_COLUMNS)}).")
+                cols[evc] = []
+            else:
+                raise ValueError(f"'{tok}' v dni {date} nerozumiem: pred behom linka/poradie má byť EVČ vozidla.")
+    return days
+
+
+def merge_xmas(rows, manual):
+    """Do riadkov z dpb.sk doplní/prepíše ručne zadané dni: vozidlo zadané ručne berie ručný údaj, ostatné
+    ostávajú z dpb.sk, a čo nie je nikde, ostáva prázdne (v tabuľke preškrtnuté = nejazdí). Zoradené podľa dátumu."""
+    by_day = {}
+    for row in rows:
+        key = tuple(int(v) for v in row["date"].split(".")[:3][::-1])
+        by_day[key] = row
+    for key, cols in manual.items():
+        row = by_day.get(key) or {"date": f"{key[2]}.{key[1]}.{key[0]}", **{evc: [] for evc in XMAS_COLUMNS}}
+        by_day[key] = dict(row, **cols)
+    return [by_day[k] for k in sorted(by_day)]
+
+
+async def send_xmas(session, db, notify, manual=False, extra=None):
+    """Vianočná výprava z dpb.sk; `extra` (env XMAS_MANUAL) = ručne pridané/prepísané dni, pozri parse_xmas_manual."""
+    extra = os.getenv("XMAS_MANUAL", "") if extra is None else extra
+    try:
+        extra_days = parse_xmas_manual(extra)
+    except ValueError as e:
+        await notify(IMHD_CHANNEL_ID, "⚠️ Ručné dni vianočnej výpravy", f"{e}\nNič sa neposlalo, oprav zadanie.", None)
+        return
     renderer = PageRenderer()
     try:
         rows, problems = await scrape_xmas(renderer)
@@ -1098,6 +1147,8 @@ async def send_xmas(session, db, notify, manual=False):
     finally:
         await renderer.close()
     today = local_now().strftime("%Y-%m-%d")
+    if extra_days:
+        rows = merge_xmas(rows, extra_days)
     if rows:
         cache = {}
         lines = sorted({e["line"] for row in rows for evc in XMAS_COLUMNS for e in row[evc]})

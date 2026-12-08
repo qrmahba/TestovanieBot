@@ -25,6 +25,10 @@ on:
         description: "Poslať hneď len vianočnú výpravu z dpb.sk"
         type: boolean
         default: false
+      xmas_manual:
+        description: "Vianočná výprava + ručné dni (pošle sa aj bez zaškrtnutia xmas): 7.12.2026 4927 1/1 215 2/1 + 8.12.2026 6833 91/3. Vozidlo zadané ručne berie ručný údaj, ostatné z dpb.sk, inak je preškrtnuté. '-' = nejazdí"
+        type: string
+        default: ""
       speci_test:
         description: "Test špeciálnych vozov: pošle hneď posledné vypravenie (bez pingu), aj keď nie je dnešné"
         type: boolean
@@ -170,7 +174,8 @@ jobs:
           IMHD_MAX_MINUTES: "110"
           IMHD_INTERVAL_H: "2"
           SPECI_ONLY: ${{ inputs.speci_only }}
-        run: python bot.py --once ${{ (github.event_name == 'schedule' || inputs.scheduled) && '--scheduled' || '' }} ${{ inputs.summary && '--summary' || '' }} ${{ inputs.xmas && '--xmas' || '' }} ${{ inputs.speci_test && '--speci-test' || '' }}
+          XMAS_MANUAL: ${{ inputs.xmas_manual }}
+        run: python bot.py --once ${{ (github.event_name == 'schedule' || inputs.scheduled) && '--scheduled' || '' }} ${{ inputs.summary && '--summary' || '' }} ${{ (inputs.xmas || inputs.xmas_manual) && '--xmas' || '' }} ${{ inputs.speci_test && '--speci-test' || '' }}
 
       - name: Ulož stránku na kontrolu (len pri chybe vianočnej výpravy)
         if: always()
