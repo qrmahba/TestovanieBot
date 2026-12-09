@@ -2295,11 +2295,13 @@ def parse_manual_date(text):
 
 def parse_manual_run(text):
     """'91/1' -> ('91', '1'): linka a poradie. Linka môže mať aj písmená a pomlčku (X32, H130-A, ❄).
-    'ZV-A/' (lomka bez poradia) -> ('ZV-A', ''): zapíše sa len linka, poradie sa nezobrazí."""
-    m = re.fullmatch(r"\s*(\S+?)\s*/\s*(\d{1,3})?\s*", text or "")
+    'ZV-A/' (lomka bez poradia) -> ('ZV-A', ''): zapíše sa len linka, poradie sa nezobrazí.
+    Poradie môže byť aj písmeno/značka (X3/x -> ('X3', 'x'))."""
+    m = re.fullmatch(r"\s*(\S+?)\s*/\s*([0-9A-Za-z]{1,4})?\s*", text or "")
     if not m:
         raise ValueError(f"Linku a poradie '{text}' nerozumiem. Použi tvar linka/poradie, napr. 91/1, X32/4 alebo ZV-A/ (bez poradia).")
-    return m[1], str(int(m[2])) if m[2] else ""
+    order = m[2] or ""   # číslo (bez núl na začiatku) alebo značka z písmen, napr. X3/x
+    return m[1], str(int(order)) if order.isdigit() else order
 
 
 def parse_manual_nad(text):
