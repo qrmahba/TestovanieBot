@@ -432,7 +432,7 @@ def summary_due(db, now=None):
     return (now.hour, now.minute) >= (hour, minute) and meta_get(db, "summary_date") != f"{now.day}.{now.month}.{now.year}"
 
 
-def compose_badge_image(badge_png, left="", right=""):
+def compose_badge_image(badge_png, left="", right="", caption=""):
     """Obrázok linky, pred ním text `left` (napr. 'NAD') a za ním text `right` (napr. '/1').
     Vráti PNG, alebo None ak sa to nedá."""
     try:
@@ -442,20 +442,32 @@ def compose_badge_image(badge_png, left="", right=""):
             badge = badge.resize((max(1, round(badge.width * BADGE_HEIGHT / badge.height)), BADGE_HEIGHT),
                                  Image.LANCZOS)
         h = badge.height
-        size = int(h * 0.74)
+        size = int(h * (0.5 if caption and right else 0.74))   # s popisom je poradie menšie
         font = load_font(size)
         stroke, gap = max(1, h // 60), max(4, h // 10)
         texts = [t for t in (left, right) if t]
         boxes = {t: font.getbbox(t, stroke_width=stroke) for t in texts}
+        cap_font = load_font(max(8, int(h * 0.17))) if caption and right else None
+        cap_box = cap_font.getbbox(caption, stroke_width=max(1, stroke // 2)) if cap_font else None
 
         def width(t):
-            return boxes[t][2] - boxes[t][0] + stroke
+            w = boxes[t][2] - boxes[t][0] + stroke
+            if cap_box and t == right:
+                w = max(w, cap_box[2] - cap_box[0] + stroke)
+            return w
 
         img = Image.new("RGBA", (badge.width + sum(gap + width(t) for t in texts), h), (0, 0, 0, 0))
         draw = ImageDraw.Draw(img)
 
         def put(t, x):
             l, top, _, bottom = boxes[t]
+            if cap_box and t == right:   # poradie hore, pod ním popis; celý blok zvislo na stred
+                ch, g = cap_box[3] - cap_box[1], max(4, h // 20)
+                y0 = (h - ((bottom - top) + g + ch)) // 2
+                draw.text((x - l, y0 - top), t, font=font, fill="white", stroke_width=stroke, stroke_fill=(40, 40, 40, 255))
+                draw.text((x - cap_box[0], y0 + (bottom - top) + g - cap_box[1]), caption, font=cap_font,
+                          fill="white", stroke_width=max(1, stroke // 2), stroke_fill=(40, 40, 40, 255))
+                return
             draw.text((x - l, (h - (bottom - top)) // 2 - top), t, font=font,
                       fill="white", stroke_width=stroke, stroke_fill=(40, 40, 40, 255))
 
@@ -474,12 +486,16 @@ def compose_badge_image(badge_png, left="", right=""):
         return None
 
 
-def compose_run_image(badge_png, order):
-    """Obrázok linky a vpravo od neho '/poradie'."""
-    return compose_badge_image(badge_png, right=f"/{order}" if order else "")
+INSERTED_CAPTION = "VLOŽENÉ PORADIE"
 
 
-def compose_card(badge_png, order, style):
+def compose_run_image(badge_png, order, inserted=False):
+    """Obrázok linky a vpravo od neho '/poradie' (pri vloženom poradí menšie a pod ním popis)."""
+    return compose_badge_image(badge_png, right=f"/{order}" if order else "",
+                               caption=INSERTED_CAPTION if inserted and order else "")
+
+
+def compose_card(badge_png, order, style, inserted=False):
     """Karta 1000x683: podklad, obrázok linky, veľké '/poradie' a navrch textúra. Vráti PNG alebo None."""
     try:
         from PIL import Image, ImageDraw, ImageFont
@@ -499,7 +515,15 @@ def compose_card(badge_png, order, style):
         draw = ImageDraw.Draw(card)
         text, stroke = f"/{order}", 8
         left, right, top, bottom = 568, 975, 236, 534      # priestor pre poradie
-        size = 360
+        cap_font = cap_box = None
+        if inserted and order:   # poradie menšie hore, pod ním popis
+            cap_h = 70
+            bottom -= cap_h + 14
+            cap_font = load_font(60)
+            while cap_font.size > 20 and cap_font.getlength(INSERTED_CAPTION) > right - left:
+                cap_font = load_font(cap_font.size - 2)
+            cap_box = cap_font.getbbox(INSERTED_CAPTION, stroke_width=3)
+        size = 240 if cap_box else 360   # vložené poradie je menšie
         while True:  # čo najväčšie písmo, ktoré sa zmestí (dlhšie poradie = menšie písmo)
             font = load_font(size)
             box = font.getbbox(text, stroke_width=stroke)
@@ -509,6 +533,10 @@ def compose_card(badge_png, order, style):
         if order:   # bez poradia (napr. 'ZV-A/') sa vpravo nič nepíše
             draw.text((left - box[0], (top + bottom - (box[3] - box[1])) // 2 - box[1]), text, font=font,
                       fill="white", stroke_width=stroke, stroke_fill=(10, 10, 10, 255))
+            if cap_box:
+                cy = (top + bottom + box[3] - box[1]) // 2 + 20
+                draw.text((left - cap_box[0], cy - cap_box[1]), INSERTED_CAPTION, font=cap_font,
+                          fill="white", stroke_width=3, stroke_fill=(10, 10, 10, 255))
 
         texture = Image.open(os.path.join(STYLE_DIR, style["texture"])).convert("RGBA")
         card.alpha_composite(texture.resize(CARD_SIZE, Image.LANCZOS))
@@ -527,15 +555,15 @@ def run_label(line, order, badge):
     return f"{line}/{order}" if order else str(line)
 
 
-def run_card(badge, date, line, order, style, heading="Nové vypravenie"):
+def run_card(badge, date, line, order, style, heading="Nové vypravenie", inserted=False):
     """Text a obrázok oznámenia o vypravení. style = vzhľad karty z CARD_STYLES (napr. vianočný podklad)
     alebo None; bez neho sa nakreslí jednoduchý obrázok linky s poradím. Vráti (text, png | None)."""
     image = None
     if badge and style:
-        image = compose_card(badge, order, style)
+        image = compose_card(badge, order, style, inserted)
     if badge and image is None:
-        image = compose_run_image(badge, order)
-    text = f"{heading}: **{date}**"
+        image = compose_run_image(badge, order, inserted)
+    text = f"{heading}: **{date}**" + (" (vložené poradie)" if inserted and order else "")
     if image is None:
         image = badge
         text += (f", poradie **{order}**" if order else "") if badge else f", linka **{line}/{order}**" if order else f", linka **{line}**"
@@ -2480,14 +2508,14 @@ def remove_manual_runs(date, spec, path=None, dry=False):
     return removed
 
 
-async def send_manual_run(session, notify, date, run, evc, typ=""):
+async def send_manual_run(session, notify, date, run, evc, typ="", inserted=False):
     """Pošle oznámenie o vypravení presne v takom vzhľade, ako keby ho našiel bot na imhd.sk (vianočný podklad
     podľa EVČ vrátane), ale údaje sú zadané ručne. Nič sa nesťahuje z imhd.sk ani sa neukladá do databázy;
     jediné sieťové volanie je obrázok linky, ak nie je v line_images/ (Wikimedia Commons).
     Bez odkazu na imhd, lebo ten by potreboval ID vozidla."""
     line, order = run
     badge = await fetch_line_image(session, line, {})
-    text, image = run_card(badge, date, line, order, CARD_STYLES.get(evc))
+    text, image = run_card(badge, date, line, order, CARD_STYLES.get(evc), inserted=inserted)
     await notify(IMHD_CHANNEL_ID, f"EVČ {label_of(evc, typ)}", text, None, image)
     return text, image
 
@@ -2748,7 +2776,7 @@ async def run_manual(args):
             removed = remove_manual_runs(date, remove, dry=bool(args.preview))
             log.info("Zmazané ručné záznamy: %d", len(removed))
         if run:
-            await send_manual_run(session, notify, date, run, evc, typ)
+            await send_manual_run(session, notify, date, run, evc, typ, getattr(args, "inserted", False))
             if not args.preview:   # náhľad je len skúška: do zhrnutia dňa sa nezapisuje
                 new = record_manual_run(date, run, evc, typ)
                 log.info("Zapísané do %s%s", MANUAL_STORE, "" if new else " (rovnaký záznam tam už bol)")
@@ -2827,6 +2855,8 @@ if __name__ == "__main__":
     ap.add_argument("--run", default=os.getenv("MANUAL_RUN", ""), help="s --manual: linka/poradie, napr. 91/1")
     ap.add_argument("--evc", default=os.getenv("MANUAL_EVC", ""), help="s --manual: evidenčné číslo vozidla")
     ap.add_argument("--typ", default=os.getenv("MANUAL_TYP", ""), help="s --manual: typ vozidla, napr. T2")
+    ap.add_argument("--inserted", action="store_true", default=os.getenv("MANUAL_INSERTED", "") == "true",
+                    help="s --manual --run: vložené poradie (poradie menšie, pod ním VLOŽENÉ PORADIE)")
     ap.add_argument("--random", action="store_true", default=os.getenv("MANUAL_RANDOM", "") == "true",
                     help="s --manual: pošle 5 náhodných vozidiel z živých polôh (geoportal.bratislava.sk): EVČ, typ, linka, smer")
     ap.add_argument("--sub", default=os.getenv("MANUAL_SUB", ""), metavar="LINKA/PORADIE",

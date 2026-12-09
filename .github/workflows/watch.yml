@@ -49,6 +49,10 @@ on:
         description: "Ručné vypravenie: typ vozidla, napr. T2 (nepovinné)"
         type: string
         default: ""
+      manual_inserted:
+        description: "Ručné vypravenie: VLOŽENÉ PORADIE (poradie sa zobrazí menšie a pod ním popis VLOŽENÉ PORADIE), napr. 32/5"
+        type: boolean
+        default: false
       manual_date:
         description: "Ručné vypravenie: dátum, napr. 6.12.2026 (prázdne = dnes); platí aj pre výpis a mazanie"
         type: string
@@ -119,6 +123,7 @@ jobs:
           MANUAL_RUN: ${{ inputs.manual_run }}
           MANUAL_EVC: ${{ inputs.manual_evc }}
           MANUAL_TYP: ${{ inputs.manual_typ }}
+          MANUAL_INSERTED: ${{ inputs.manual_inserted }}
           MANUAL_DATE: ${{ inputs.manual_date }}
           MANUAL_REMOVE: ${{ inputs.manual_remove }}
           MANUAL_NAD: ${{ inputs.manual_nad }}
