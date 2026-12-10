@@ -2497,13 +2497,39 @@ def parse_remove_spec(spec, count):
     return sorted(picked)
 
 
+def match_remove_entries(spec, day_entries):
+    """Zápis 'EVČ: linka/poradie' (napr. '7402: 4/18'; viac cez , ; alebo +; '7402:' = všetky služby vozidla)
+    -> indexy zhodných záznamov (od 0) v day_entries. Nezhoda = ValueError, nič sa nezmaže."""
+    picked = set()
+    for part in re.split(r"[,;+]", spec):
+        part = part.strip()
+        if not part:
+            continue
+        m = re.fullmatch(r"#?(\S+?)\s*:\s*(?:(\S+?)\s*/\s*([0-9A-Za-z]{0,4}))?", part)
+        if not m:
+            raise ValueError(f"'{part}' nerozumiem. Použi tvar EVČ: linka/poradie, napr. 7402: 4/18.")
+        evc, line, order = m[1], (m[2] or "").upper(), (m[3] or "").lower()
+        hits = [i for i, e in enumerate(day_entries)
+                if str(e["evc"]).lstrip("#") == evc
+                and (not line or (str(e["line"]).upper() == line and str(e["order"]).lower() == str(int(order) if order.isdigit() else order)))]
+        if not hits:
+            raise ValueError(f"Záznam '{part}' sa medzi dnešnými ručnými záznamami nenašiel (pozri manual_list).")
+        picked.update(hits)
+    return sorted(picked)
+
+
 def remove_manual_runs(date, spec, path=None, dry=False):
-    """Zmaže záznamy daného dňa podľa čísel zo zoznamu ('2', '1,3', '2-4', 'all'). dry=True len overí a vráti,
+    """Zmaže záznamy daného dňa podľa čísel zo zoznamu ('2', '1,3', '2-4', 'all') alebo zápisu '7402: 4/18'
+    (EVČ: linka/poradie). dry=True len overí a vráti,
     čo by sa zmazalo. Pri chybnom zadaní vyhodí ValueError a nič sa nezmení."""
     entries = load_manual_runs(path)
     wanted = day_key(f"{date} -")
     day = [i for i, e in enumerate(entries) if day_key(f"{e['date']} -") == wanted]
-    chosen = {day[i] for i in parse_remove_spec(spec, len(day))}
+    if ":" in (spec or ""):   # zápis 'EVČ: linka/poradie'
+        idx = match_remove_entries(spec, [entries[i] for i in day])
+    else:
+        idx = parse_remove_spec(spec, len(day))
+    chosen = {day[i] for i in idx}
     removed = [e for i, e in enumerate(entries) if i in chosen]
     if not dry and removed:
         save_manual_runs([e for i, e in enumerate(entries) if i not in chosen], path)
