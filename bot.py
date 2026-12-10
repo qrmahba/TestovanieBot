@@ -2522,7 +2522,10 @@ async def send_manual_run(session, notify, date, run, evc, typ="", inserted=Fals
     return text, image
 
 
-def compose_substitute(base_png, vehicle, time_text, flank_png=None):
+SUB_STRIP_COLORS = {"6833": (7, 58, 129)}   # EVČ pokazeného vozu -> pevná farba pásu NÁHRADNÝ VOZ (vianočný trolejbus)
+
+
+def compose_substitute(base_png, vehicle, time_text, flank_png=None, strip_color=None):
     """Pod obrázok vypravenia (karta alebo obrázok linky) dopíše 'NÁHRADNÝ VOZ:', typ a EVČ vozidla a menším
     písmom 'PREDPOKLADANÝ ČAS HRADENIA <čas>'. flank_png = výstražný trojuholník, ktorý sa dá po bokoch
     (pri obrázku linky vedľa linky, pri karte vedľa nadpisu). Vráti PNG alebo None."""
@@ -2549,7 +2552,9 @@ def compose_substitute(base_png, vehicle, time_text, flank_png=None):
         pad, gap = 28, 14
         heights = [f.getbbox(t)[3] for t, f in lines]
         extra = pad * 2 + sum(heights) + gap * (len(lines) - 1)
-        if opaque:   # karta: pás v hlavnej farbe karty
+        if strip_color and opaque:   # pevná farba pásu (napr. vianočný trolejbus)
+            fill = tuple(strip_color) + (255,)
+        elif opaque:   # karta: pás v hlavnej farbe karty
             small = base.convert("RGB").resize((200, 137), Image.BOX)   # najčastejšia farba karty = jej podklad
             fill = max(small.getcolors(200 * 137))[1] + (255,)
         else:
@@ -2607,7 +2612,7 @@ async def send_substitute(session, notify, date, sub, evc, typ, time_text, broke
         text += f" (za pokazený voz **{broken}**)"
     vehicle = " ".join(x for x in (typ, evc) if x)
     if image and warn:
-        image = compose_substitute(image, vehicle, time_text, flank) or image
+        image = compose_substitute(image, vehicle, time_text, flank, SUB_STRIP_COLORS.get(broken or evc)) or image
     else:
         text += f" – náhradný voz {vehicle}" + (f", predpokladaný čas hradenia {time_text}" if time_text else "")
     await notify(IMHD_CHANNEL_ID, f"Náhradný voz {label_of(evc, typ)}", text, None, image)
