@@ -2305,7 +2305,8 @@ def parse_manual_run(text):
 
 
 def parse_manual_nad(text):
-    """'X3: 21 4274 SOR NB 18 + 22 4301 + 31 4310' -> ('X3', [(21, '4274', 'SOR NB 18'), (22, '4301', ''), ...]),
+    """Nový zápis: 'X4: 4248 SOR NB 18/81, 3223 Solaris New Urbino 18/82' (EVČ [typ]/poradie, oddelené čiarkou).
+    Starý zápis stále funguje: 'X3: 21 4274 SOR NB 18 + 22 4301 + 31 4310' -> ('X3', [(21, '4274', 'SOR NB 18'), (22, '4301', ''), ...]),
     zoradené podľa poradia. Linka je na začiatku (s dvojbodkou alebo aj bez nej, ak nie je číslo), potom záznamy
     'poradie EVČ [typ]' oddelené znakom +. Typ je nepovinný."""
     raw = (text or "").strip()
@@ -2320,16 +2321,20 @@ def parse_manual_nad(text):
     if not re.fullmatch(r"[A-Z0-9❄][\w-]{0,9}", line):
         raise ValueError(f"Linke '{line}' nerozumiem. Použi napr. X3: 21 4274 + 22 4301.")
     entries = []
-    for chunk in re.split(r"[+;\n]", rest):
+    for chunk in re.split(r"[+;,\n]", rest):
         chunk = chunk.strip()
         if not chunk:
             continue
+        m = re.fullmatch(r"#?(\S+)(?:\s+(.*?))?\s*/\s*(\d{1,3})", chunk)
+        if m:   # nový zápis: 'EVČ [typ]/poradie', napr. 4248 SOR NB 18/81
+            entries.append((int(m[3]), m[1].lstrip("#"), " ".join((m[2] or "").split())))
+            continue
         tokens = chunk.split()
         if not re.fullmatch(r"\d{1,3}", tokens[0]) or len(tokens) < 2:
-            raise ValueError(f"Záznam '{chunk}' nerozumiem. Použi tvar poradie EVČ [typ], napr. 21 4274 alebo 21 4274 SOR NB 18.")
+            raise ValueError(f"Záznam '{chunk}' nerozumiem. Použi tvar EVČ [typ]/poradie, napr. 4248 SOR NB 18/81.")
         entries.append((int(tokens[0]), tokens[1].lstrip("#"), " ".join(tokens[2:])))
     if not entries:
-        raise ValueError(f"Pri linke {line} chýba aspoň jedno poradie s EVČ, napr. {line}: 21 4274.")
+        raise ValueError(f"Pri linke {line} chýba aspoň jedno vozidlo s poradím, napr. {line}: 4248 SOR NB 18/81.")
     return line, sorted(entries, key=lambda e: e[0])
 
 
@@ -2897,7 +2902,7 @@ if __name__ == "__main__":
     ap.add_argument("--broken", default=os.getenv("MANUAL_BROKEN", ""), help="s --sub: EVČ pokazeného vozidla (podľa neho sa vyberie podklad)")
     ap.add_argument("--time", default=os.getenv("MANUAL_TIME", ""), help="s --manual --sub: čas hradenia, napr. 4:00-5:00")
     ap.add_argument("--nad", default=os.getenv("MANUAL_NAD", ""), metavar="TEXT",
-                    help="s --manual: hlásenie NAD, napr. \"X3: 21 4274 SOR NB 18 + 22 4301\" (úsek určí bot podľa poradia)")
+                    help="s --manual: hlásenie NAD, napr. \"X4: 4248 SOR NB 18/81, 3223 Solaris New Urbino 18/82\" (úsek určí bot podľa poradia)")
     ap.add_argument("--list", action="store_true", help="s --manual: vypíše ručné záznamy za deň (--date, predvolene dnes)")
     ap.add_argument("--remove", default=os.getenv("MANUAL_REMOVE", ""), metavar="ČÍSLA",
                     help="s --manual: zmaže ručné záznamy dňa podľa čísel zo zoznamu: 2, 1,3, 2-4 alebo all")
