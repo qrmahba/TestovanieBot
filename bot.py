@@ -1133,6 +1133,9 @@ def render_xmas(rows, images):
     return out.getvalue()
 
 
+XMAS_IMAGE_LINE = {"40": "61"}   # vo vianočnej výprave sa pri linke 40 zobrazí obrázok linky 61
+
+
 def xmas_season(now):
     return (now.month, now.day) >= (11, 20) or (now.month, now.day) <= (1, 7)
 
@@ -1207,7 +1210,7 @@ async def send_xmas(session, db, notify, manual=False, extra=None):
     if rows:
         cache = {}
         lines = sorted({e["line"] for row in rows for evc in XMAS_COLUMNS for e in row[evc]})
-        images = {line: await fetch_line_image(session, line, cache) for line in lines}
+        images = {line: await fetch_line_image(session, XMAS_IMAGE_LINE.get(line, line), cache) for line in lines}
         note = ("⚠️ " + "\n⚠️ ".join(problems[:10])) if problems else ""
         parts = [rows[i:i + XMAS_MAX_DAYS] for i in range(0, len(rows), XMAS_MAX_DAYS)]   # tabuľka má byť čitateľná
         for n, part in enumerate(parts, start=1):
