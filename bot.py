@@ -1795,8 +1795,10 @@ class ImhdMonitor:
             slot["entries"].append(e)
         rows = []
         for slot in slots + extra:
-            runs = [(await fetch_line_image(self.session, e["line"], self.line_images), e["line"], e["order"])
-                    for e in slot["entries"]]
+            runs = []
+            for e in slot["entries"]:   # '90+(192)': v dennej výprave len hlavná linka (90)
+                main = PAIR_LINE_RE.fullmatch(e["line"])[1] if PAIR_LINE_RE.fullmatch(e["line"]) else e["line"]
+                runs.append((await fetch_line_image(self.session, main, self.line_images), main, e["order"]))
             rows.append({"evc": slot["evc"], "runs": runs, "bow": slot["evc"] in CARD_STYLES,
                          "note": "vozidlo dnes nejazdilo"})
         return rows
