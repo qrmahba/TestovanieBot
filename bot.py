@@ -626,7 +626,36 @@ COMMONS_GAP = float(os.getenv("COMMONS_GAP", "0.6"))   # minimálny odstup medzi
 _commons = {"lock": None, "last": 0.0}
 
 
+PAIR_LINE_RE = re.compile(r"(\S+?)\+\((\S+?)\)")   # '90+(192)' = linka 90 a malá linka 192 (vedľa/pod ňou)
+
+
+def compose_pair_badge(main_png, small_png):
+    """Veľká ikona linky a vpravo dole od nej malá (tretina výšky), napr. 90 a pri nej 192. Vráti PNG alebo None."""
+    try:
+        from PIL import Image
+        def prep(png, h):
+            im = Image.open(io.BytesIO(png)).convert("RGBA")
+            im = im.crop(im.getchannel("A").getbbox() or (0, 0) + im.size)
+            return im.resize((max(1, round(im.width * h / im.height)), h), Image.LANCZOS)
+        big = prep(main_png, 200)
+        small = prep(small_png, 66)
+        gap = 8
+        img = Image.new("RGBA", (big.width + gap + small.width, big.height + small.height - 20), (0, 0, 0, 0))
+        img.alpha_composite(big, (0, 0))
+        img.alpha_composite(small, (big.width + gap, big.height - 20))
+        out = io.BytesIO()
+        img.save(out, "PNG")
+        return out.getvalue()
+    except Exception as e:
+        log.warning("Zloženie dvojice liniek zlyhalo: %r", e)
+        return None
+
+
 async def load_line_image(session, line):
+    pair = PAIR_LINE_RE.fullmatch(line or "")
+    if pair:   # '90+(192)': obe ikony ako inde (line_images/, inak Commons) a zložia sa do jednej
+        main, small = (await load_line_image(session, pair[1]), await load_line_image(session, pair[2]))
+        return compose_pair_badge(main, small) if main and small else main
     local = local_line_image(line)
     if local:
         return local
