@@ -61,6 +61,10 @@ on:
         description: "RUČNÁ NAD (bez imhd.sk): linka a vozidlá s poradím, napr. X4: 4248 SOR NB 18/81, 3223 Solaris New Urbino 18/82 (EVČ [typ]/poradie, oddelené čiarkou; typ nepovinný, * v type sa zobrazí ako čiarka, napr. Iveco Urbanway 10*5M; úsek určí bot). Starý zápis X3: 21 4274 + 22 4301 ide tiež"
         type: string
         default: ""
+      manual_nad_route:
+        description: "RUČNÁ NAD: trasa, napr. Blumentál - Astronomická; prepíše trasu, ktorú by bot určil podľa poradia. Ak v manual_nad zadáš len linku (X60), napíše sa trasa a že zatiaľ nedetekoval vozidlá, ale podľa EIT jazdí"
+        type: string
+        default: ""
       manual_list:
         description: "Ručné záznamy: vypíše na Discord zoznam zadaných záznamov za deň (dnes alebo manual_date)"
         type: boolean
@@ -127,6 +131,7 @@ jobs:
           MANUAL_DATE: ${{ inputs.manual_date }}
           MANUAL_REMOVE: ${{ inputs.manual_remove }}
           MANUAL_NAD: ${{ inputs.manual_nad }}
+          MANUAL_NAD_ROUTE: ${{ inputs.manual_nad_route }}
           MANUAL_SUB: ${{ inputs.manual_sub }}
           MANUAL_RANDOM: ${{ inputs.manual_random }}
           MANUAL_BROKEN: ${{ inputs.manual_sub_broken }}

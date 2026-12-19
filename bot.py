@@ -2368,14 +2368,21 @@ def parse_manual_nad(text):
         if not re.fullmatch(r"\d{1,3}", tokens[0]) or len(tokens) < 2:
             raise ValueError(f"Záznam '{chunk}' nerozumiem. Použi tvar EVČ [typ]/poradie, napr. 4248 SOR NB 18/81.")
         entries.append((int(tokens[0]), tokens[1].lstrip("#"), " ".join(tokens[2:]).replace("*", ",")))
-    if not entries:
-        raise ValueError(f"Pri linke {line} chýba aspoň jedno vozidlo s poradím, napr. {line}: 4248 SOR NB 18/81.")
-    return line, sorted(entries, key=lambda e: e[0])
+    return line, sorted(entries, key=lambda e: e[0])   # bez vozidiel (len X60): hlásenie 'zatiaľ nedetekoval'
 
 
-def nad_groups(line, entries):
+NAD_NO_VEHICLES = "ZATIAĽ NEDETEKOVAL VOZIDLÁ NA TRASE, PODĽA EIT ALE JAZDÍ"
+
+
+def nad_groups(line, entries, route=""):
     """[(poradie, EVČ, typ)] -> [(názov úseku | None, [(poradie, 'EVČ typ')])] podľa NAD_SECTIONS, zoradené podľa poradia.
     Linky s náhodným poradím (NAD_NOTES) a poradia bez úseku idú do jednej skupiny bez názvu / s upozornením."""
+    route = " ".join((route or "").split())
+    if not entries:   # linka bez vozidiel: trasa zadaná ručne, inak jediný známy úsek linky
+        sections = NAD_SECTIONS.get(line.upper(), ())
+        return [(route or (sections[0][2] if len(sections) == 1 else None), [])]
+    if route:         # ručne zadaná trasa prepíše úseky podľa poradia
+        return [(route, [(o, label_of(e, t)) for o, e, t in sorted(entries, key=lambda x: x[0])])]
     groups, order_of = {}, []
     for order, evc, typ in sorted(entries, key=lambda e: e[0]):
         if line in NAD_NOTES:
@@ -2409,7 +2416,7 @@ def render_nad(date, line, badge_png, groups):
             size -= 4
         f_title = load_font(size)
         row_h, sec_h = 124, 120
-        height = 40 + 190 + sum((sec_h if t else 0) + len(r) * row_h + 30 for t, r in groups) + 40
+        height = 40 + 190 + sum((sec_h if t else 0) + max(len(r), 1) * row_h + 30 for t, r in groups) + 40
         img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
         draw = ImageDraw.Draw(img)
         if badge:
@@ -2422,6 +2429,13 @@ def render_nad(date, line, badge_png, groups):
                 draw.text((margin, y + 84), sec, font=f_sec, fill=(255, 205, 70, 255), anchor="ls",
                           stroke_width=stroke, stroke_fill=dark)
                 y += sec_h
+            if not rows:   # žiadne vozidlo: oznam namiesto riadkov
+                f_note = load_font(104)
+                while f_note.size > 40 and f_note.getlength(NAD_NO_VEHICLES) > width - 2 * margin:
+                    f_note = load_font(f_note.size - 4)
+                draw.text((margin, y + 88), NAD_NO_VEHICLES, font=f_note, fill="white", anchor="ls",
+                          stroke_width=stroke, stroke_fill=dark)
+                y += row_h
             for order, vehicle in rows:
                 draw.text((margin + 190, y + 88), f"/{order}", font=f_row, fill="white", anchor="rs",
                           stroke_width=stroke, stroke_fill=dark)
@@ -2437,18 +2451,22 @@ def render_nad(date, line, badge_png, groups):
         return None
 
 
-async def send_manual_nad(session, notify, date, line, entries):
+async def send_manual_nad(session, notify, date, line, entries, route=""):
     """Hlásenie NAD (náhradnej dopravy): jedna správa s jedným obrázkom, na ktorom sú všetky poradia, vozidlá
     a úseky (podľa NAD_SECTIONS). Nič sa nesťahuje z imhd.sk; bez odkazu na imhd; neukladá sa do zhrnutia.
     Keď sa obrázok nedá zložiť, pošle sa pôvodný text (jedna správa na záznam)."""
     badge = await fetch_line_image(session, line, {})
-    image = render_nad(date, line, badge, nad_groups(line, entries))
+    image = render_nad(date, line, badge, nad_groups(line, entries, route))
     if image is None:
         image = (compose_badge_image(badge, left="NAD") if badge else None) or badge
+        if not entries:
+            await notify(IMHD_CHANNEL_ID, f"NAD {line}", f"NAD **{line}**, {date}" + (f"\ntrasa: {route}" if route else "")
+                         + f"\n{NAD_NO_VEHICLES.capitalize()}", None, image)
         for order, evc, typ in entries:
             await notify(IMHD_CHANNEL_ID, f"NAD {line}", nad_text(line, order, label_of(evc, typ), date), None, image)
         return
-    text = f"NAD **{line}**, {date}" + (f"\njazdí: {NAD_NOTES[line]}" if line in NAD_NOTES else "")
+    text = f"NAD **{line}**, {date}" + (f"\ntrasa: {route}" if route else "") \
+        + (f"\njazdí: {NAD_NOTES[line]}" if line in NAD_NOTES and not route else "")
     await notify(IMHD_CHANNEL_ID, f"NAD {line}", text, None, image)
 
 
@@ -2874,7 +2892,7 @@ async def run_manual(args):
                                   (args.broken or "").strip().lstrip("#"))
             log.info("Náhradný voz %s, poradie %s, EVČ %s: hotovo", date, sub, evc)
         if nad:
-            await send_manual_nad(session, notify, date, nad[0], nad[1])
+            await send_manual_nad(session, notify, date, nad[0], nad[1], " ".join((args.nad_route or "").split()))
             log.info("Ručná NAD %s: %d hlásení (imhd.sk sa nevolalo)", nad[0], len(nad[1]))
         if args.list or remove:
             parts = []
@@ -2938,6 +2956,8 @@ if __name__ == "__main__":
     ap.add_argument("--time", default=os.getenv("MANUAL_TIME", ""), help="s --manual --sub: čas hradenia, napr. 4:00-5:00")
     ap.add_argument("--nad", default=os.getenv("MANUAL_NAD", ""), metavar="TEXT",
                     help="s --manual: hlásenie NAD, napr. \"X4: 4248 SOR NB 18/81, 3223 Solaris New Urbino 18/82\" (úsek určí bot podľa poradia)")
+    ap.add_argument("--nad-route", default=os.getenv("MANUAL_NAD_ROUTE", ""), metavar="TRASA",
+                    help="s --nad: ručne zadaná trasa, ktorá prepíše úseky určené podľa poradia (aj pri linke bez vozidiel)")
     ap.add_argument("--list", action="store_true", help="s --manual: vypíše ručné záznamy za deň (--date, predvolene dnes)")
     ap.add_argument("--remove", default=os.getenv("MANUAL_REMOVE", ""), metavar="ČÍSLA",
                     help="s --manual: zmaže ručné záznamy dňa podľa čísel zo zoznamu: 2, 1,3, 2-4 alebo all")
