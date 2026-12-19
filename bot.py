@@ -2340,6 +2340,7 @@ def parse_manual_run(text):
 
 def parse_manual_nad(text):
     """Nový zápis: 'X4: 4248 SOR NB 18/81, 3223 Solaris New Urbino 18/82' (EVČ [typ]/poradie, oddelené čiarkou).
+    Hviezdička v type sa zobrazí ako čiarka (Iveco Urbanway 10*5M -> 10,5M), lebo čiarka oddeľuje vozidlá.
     Starý zápis stále funguje: 'X3: 21 4274 SOR NB 18 + 22 4301 + 31 4310' -> ('X3', [(21, '4274', 'SOR NB 18'), (22, '4301', ''), ...]),
     zoradené podľa poradia. Linka je na začiatku (s dvojbodkou alebo aj bez nej, ak nie je číslo), potom záznamy
     'poradie EVČ [typ]' oddelené znakom +. Typ je nepovinný."""
@@ -2361,12 +2362,12 @@ def parse_manual_nad(text):
             continue
         m = re.fullmatch(r"#?(\S+)(?:\s+(.*?))?\s*/\s*(\d{1,3})", chunk)
         if m:   # nový zápis: 'EVČ [typ]/poradie', napr. 4248 SOR NB 18/81
-            entries.append((int(m[3]), m[1].lstrip("#"), " ".join((m[2] or "").split())))
+            entries.append((int(m[3]), m[1].lstrip("#"), " ".join((m[2] or "").split()).replace("*", ",")))
             continue
         tokens = chunk.split()
         if not re.fullmatch(r"\d{1,3}", tokens[0]) or len(tokens) < 2:
             raise ValueError(f"Záznam '{chunk}' nerozumiem. Použi tvar EVČ [typ]/poradie, napr. 4248 SOR NB 18/81.")
-        entries.append((int(tokens[0]), tokens[1].lstrip("#"), " ".join(tokens[2:])))
+        entries.append((int(tokens[0]), tokens[1].lstrip("#"), " ".join(tokens[2:]).replace("*", ",")))
     if not entries:
         raise ValueError(f"Pri linke {line} chýba aspoň jedno vozidlo s poradím, napr. {line}: 4248 SOR NB 18/81.")
     return line, sorted(entries, key=lambda e: e[0])

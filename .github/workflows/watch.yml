@@ -58,7 +58,7 @@ on:
         type: string
         default: ""
       manual_nad:
-        description: "RUČNÁ NAD (bez imhd.sk): linka a vozidlá s poradím, napr. X4: 4248 SOR NB 18/81, 3223 Solaris New Urbino 18/82 (EVČ [typ]/poradie, oddelené čiarkou; typ nepovinný; úsek určí bot). Starý zápis X3: 21 4274 + 22 4301 ide tiež"
+        description: "RUČNÁ NAD (bez imhd.sk): linka a vozidlá s poradím, napr. X4: 4248 SOR NB 18/81, 3223 Solaris New Urbino 18/82 (EVČ [typ]/poradie, oddelené čiarkou; typ nepovinný, * v type sa zobrazí ako čiarka, napr. Iveco Urbanway 10*5M; úsek určí bot). Starý zápis X3: 21 4274 + 22 4301 ide tiež"
         type: string
         default: ""
       manual_list:
