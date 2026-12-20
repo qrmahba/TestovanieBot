@@ -65,18 +65,6 @@ on:
         description: "RUČNÁ NAD: trasa, napr. Blumentál - Astronomická; prepíše trasu, ktorú by bot určil podľa poradia. Ak v manual_nad zadáš len linku (X60), napíše sa trasa a že zatiaľ nedetekoval vozidlá, ale podľa EIT jazdí"
         type: string
         default: ""
-      manual_msg_title:
-        description: "VLASTNÁ SPRÁVA: nadpis (nepovinný; stačí vyplniť čokoľvek z nadpis / text / obrázok)"
-        type: string
-        default: ""
-      manual_msg_text:
-        description: "VLASTNÁ SPRÁVA: text pod nadpisom (nepovinný; \\n = nový riadok)"
-        type: string
-        default: ""
-      manual_msg_image:
-        description: "VLASTNÁ SPRÁVA: odkaz na obrázok (nepovinný), napr. https://cdn.discordapp.com/attachments/.../linka.png"
-        type: string
-        default: ""
       manual_list:
         description: "Ručné záznamy: vypíše na Discord zoznam zadaných záznamov za deň (dnes alebo manual_date)"
         type: boolean
@@ -103,6 +91,18 @@ on:
         type: string
         default: ""
 
+      manual_msg_title:
+        description: "VLASTNÁ SPRÁVA: nadpis (nepovinný; stačí vyplniť čokoľvek z nadpis / text / obrázok)"
+        type: string
+        default: ""
+      manual_msg_text:
+        description: "VLASTNÁ SPRÁVA: text pod nadpisom (nepovinný; \\n = nový riadok)"
+        type: string
+        default: ""
+      manual_msg_image:
+        description: "VLASTNÁ SPRÁVA: odkaz na obrázok (nepovinný), napr. https://cdn.discordapp.com/attachments/.../linka.png"
+        type: string
+        default: ""
 permissions:
   actions: write
   contents: read
