@@ -65,6 +65,18 @@ on:
         description: "RUČNÁ NAD: trasa, napr. Blumentál - Astronomická; prepíše trasu, ktorú by bot určil podľa poradia. Ak v manual_nad zadáš len linku (X60), napíše sa trasa a že zatiaľ nedetekoval vozidlá, ale podľa EIT jazdí"
         type: string
         default: ""
+      manual_msg_title:
+        description: "VLASTNÁ SPRÁVA: nadpis (nepovinný; stačí vyplniť čokoľvek z nadpis / text / obrázok)"
+        type: string
+        default: ""
+      manual_msg_text:
+        description: "VLASTNÁ SPRÁVA: text pod nadpisom (nepovinný; \\n = nový riadok)"
+        type: string
+        default: ""
+      manual_msg_image:
+        description: "VLASTNÁ SPRÁVA: odkaz na obrázok (nepovinný), napr. https://cdn.discordapp.com/attachments/.../linka.png"
+        type: string
+        default: ""
       manual_list:
         description: "Ručné záznamy: vypíše na Discord zoznam zadaných záznamov za deň (dnes alebo manual_date)"
         type: boolean
@@ -99,7 +111,7 @@ jobs:
   manual:
     # Ručné vypravenie: žiadne požiadavky na imhd.sk, nesiaha na stav ani na plánovač.
     # Má vlastnú frontu, aby ho nezrušila ďalšia plánovaná kontrola (tá by ho ako čakajúci beh nahradila).
-    if: ${{ !!inputs.manual_run || !!inputs.manual_nad || !!inputs.manual_sub || inputs.manual_random || !!inputs.manual_remove || inputs.manual_list }}
+    if: ${{ !!inputs.manual_run || !!inputs.manual_nad || !!inputs.manual_sub || inputs.manual_random || !!inputs.manual_remove || inputs.manual_list || !!inputs.manual_msg_title || !!inputs.manual_msg_text || !!inputs.manual_msg_image }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
@@ -132,6 +144,9 @@ jobs:
           MANUAL_REMOVE: ${{ inputs.manual_remove }}
           MANUAL_NAD: ${{ inputs.manual_nad }}
           MANUAL_NAD_ROUTE: ${{ inputs.manual_nad_route }}
+          MANUAL_MSG_TITLE: ${{ inputs.manual_msg_title }}
+          MANUAL_MSG_TEXT: ${{ inputs.manual_msg_text }}
+          MANUAL_MSG_IMAGE: ${{ inputs.manual_msg_image }}
           MANUAL_SUB: ${{ inputs.manual_sub }}
           MANUAL_RANDOM: ${{ inputs.manual_random }}
           MANUAL_BROKEN: ${{ inputs.manual_sub_broken }}
@@ -148,7 +163,7 @@ jobs:
     # Beží, keď nie je vyplnené ručné vypravenie. Ak je vyplnené aj zaškrtnuté `summary`, beží po úlohe manual
     # (needs), takže zhrnutie dňa už obsahuje práve zadanú službu.
     needs: manual
-    if: ${{ !cancelled() && ((!inputs.manual_run && !inputs.manual_nad && !inputs.manual_sub && !inputs.manual_random && !inputs.manual_remove && !inputs.manual_list) || inputs.summary) }}
+    if: ${{ !cancelled() && ((!inputs.manual_run && !inputs.manual_nad && !inputs.manual_sub && !inputs.manual_random && !inputs.manual_remove && !inputs.manual_list && !inputs.manual_msg_title && !inputs.manual_msg_text && !inputs.manual_msg_image) || inputs.summary) }}
     runs-on: ubuntu-latest
     timeout-minutes: 150
     concurrency:

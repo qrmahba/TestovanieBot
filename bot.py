@@ -2060,10 +2060,16 @@ def make_session():
 def make_webhook_notify(session):
     lock = asyncio.Lock()
 
-    async def notify(channel_id, title, desc, url=None, image=None, content=None, ping=None):
-        embed = {"title": title[:256], "description": desc[:4000], "color": 0xE67E22}
+    async def notify(channel_id, title, desc, url=None, image=None, content=None, ping=None, image_url=None):
+        embed = {"color": 0xE67E22}
+        if title:
+            embed["title"] = title[:256]
+        if desc:
+            embed["description"] = desc[:4000]
         if url:
             embed["url"] = url
+        if image_url and not image:   # obrázok z odkazu (Discord si ho načíta sám)
+            embed["image"] = {"url": image_url}
         payload = {"embeds": [embed]}
         if content:  # obyčajný text nad embedom; ping funguje len tu, nie v embede
             payload["content"] = content[:2000]
@@ -2192,12 +2198,14 @@ def run_discord():
             self.db = open_db()
             asyncio.create_task(self.start_monitors())
 
-        async def notify(self, channel_id, title, desc, url=None, image=None, content=None, ping=None):
+        async def notify(self, channel_id, title, desc, url=None, image=None, content=None, ping=None, image_url=None):
             try:
                 ch = self.get_channel(channel_id) or await self.fetch_channel(channel_id)
-                embed = discord.Embed(title=title[:256], description=desc[:4000], url=url,
+                embed = discord.Embed(title=title[:256] or None, description=desc[:4000] or None, url=url,
                                       colour=discord.Colour.orange())
                 extra = {}
+                if image_url and not image:
+                    embed.set_image(url=image_url)
                 if image:
                     embed.set_image(url="attachment://linka.png")
                     extra["file"] = discord.File(io.BytesIO(image), filename="linka.png")
@@ -2838,8 +2846,14 @@ async def run_manual(args):
         except ValueError as e:
             raise SystemExit(str(e))
     rnd = getattr(args, "random", False)
-    if not (run or remove or args.list or nad or sub or rnd):
-        raise SystemExit("Nie je čo robiť: zadaj linku/poradie (--run), náhradný voz (--sub), NAD (--nad), --random, čo zmazať (--remove) alebo --list.")
+    msg_title = " ".join((getattr(args, "msg_title", "") or "").split())
+    msg_text = (getattr(args, "msg_text", "") or "").replace("\\n", "\n").strip()
+    msg_image = (getattr(args, "msg_image", "") or "").strip()
+    if msg_image and not re.match(r"https?://\S+$", msg_image):
+        raise SystemExit("Obrázok správy má byť odkaz začínajúci http:// alebo https://.")
+    msg = bool(msg_title or msg_text or msg_image)
+    if not (run or remove or args.list or nad or sub or rnd or msg):
+        raise SystemExit("Nie je čo robiť: zadaj linku/poradie (--run), náhradný voz (--sub), NAD (--nad), vlastnú správu (--msg-*), --random, čo zmazať (--remove) alebo --list.")
     evc = (args.evc or "").strip().lstrip("#").strip()
     if (run or sub) and not evc:
         raise SystemExit("Chýba evidenčné číslo vozidla (--evc).")
@@ -2854,8 +2868,8 @@ async def run_manual(args):
     session = make_session()
     try:
         if args.preview:
-            async def notify(channel_id, title, desc, url=None, image=None, content=None, ping=None):
-                print(f"{title}\n{desc}")
+            async def notify(channel_id, title, desc, url=None, image=None, content=None, ping=None, image_url=None):
+                print(f"{title}\n{desc}" + (f"\nobrázok: {image_url}" if image_url else ""))
                 if image:
                     with open(args.preview, "wb") as f:
                         f.write(image)
@@ -2891,6 +2905,9 @@ async def run_manual(args):
             await send_substitute(session, notify, date, sub, evc, typ, " ".join((args.time or "").split()),
                                   (args.broken or "").strip().lstrip("#"))
             log.info("Náhradný voz %s, poradie %s, EVČ %s: hotovo", date, sub, evc)
+        if msg:   # vlastná správa: stačí nadpis, text alebo obrázok (nič z toho sa nezapisuje)
+            await notify(IMHD_CHANNEL_ID, msg_title, msg_text, None, None, image_url=msg_image or None)
+            log.info("Vlastná správa odoslaná")
         if nad:
             await send_manual_nad(session, notify, date, nad[0], nad[1], " ".join((args.nad_route or "").split()))
             log.info("Ručná NAD %s: %d hlásení (imhd.sk sa nevolalo)", nad[0], len(nad[1]))
@@ -2956,6 +2973,9 @@ if __name__ == "__main__":
     ap.add_argument("--time", default=os.getenv("MANUAL_TIME", ""), help="s --manual --sub: čas hradenia, napr. 4:00-5:00")
     ap.add_argument("--nad", default=os.getenv("MANUAL_NAD", ""), metavar="TEXT",
                     help="s --manual: hlásenie NAD, napr. \"X4: 4248 SOR NB 18/81, 3223 Solaris New Urbino 18/82\" (úsek určí bot podľa poradia)")
+    ap.add_argument("--msg-title", default=os.getenv("MANUAL_MSG_TITLE", ""), help="s --manual: nadpis vlastnej správy (nepovinný)")
+    ap.add_argument("--msg-text", default=os.getenv("MANUAL_MSG_TEXT", ""), help="s --manual: text vlastnej správy (nepovinný; \\n = nový riadok)")
+    ap.add_argument("--msg-image", default=os.getenv("MANUAL_MSG_IMAGE", ""), help="s --manual: odkaz na obrázok vlastnej správy (nepovinný)")
     ap.add_argument("--nad-route", default=os.getenv("MANUAL_NAD_ROUTE", ""), metavar="TRASA",
                     help="s --nad: ručne zadaná trasa, ktorá prepíše úseky určené podľa poradia (aj pri linke bez vozidiel)")
     ap.add_argument("--list", action="store_true", help="s --manual: vypíše ručné záznamy za deň (--date, predvolene dnes)")
