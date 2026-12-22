@@ -1,4 +1,4 @@
-# !!! SŤAHOVANIE Z imhd.sk JE MOMENTÁLNE VYPNUTÉ, TENTO ZOZNAM SA TERAZ NEPOUŽÍVA !!!
+# Sťahovanie z imhd.sk je vypnuté; tento zoznam teraz používa len hodinová kontrola stránky imhd.sk/ba/vyprava (workflow vyprava.yml).
 # Sledované vozidlá, jedno na riadok:  EVČ (Typ)
 # Typ opíš presne z druhého riadku na stránke vozidla. Ak bot vozidlo nenájde, pridaj jeho ID z adresy: 215 (T2) - 165
 215 (T2) - 165

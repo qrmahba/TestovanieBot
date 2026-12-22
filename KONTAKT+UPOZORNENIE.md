@@ -1,11 +1,13 @@
 # ⛔ SŤAHOVANIE Z imhd.sk JE MOMENTÁLNE VYPNUTÉ ⛔
 # ⛔ DOWNLOADING FROM imhd.sk IS CURRENTLY DISABLED ⛔
 
-**SK:** BOT MOMENTÁLNE NEROBÍ ŽIADNE POŽIADAVKY NA imhd.sk. Najprv chcem získať oficiálne povolenie od prevádzkovateľa. Funkcie závislé od imhd.sk (kontrola vozidiel, špeciálne vozy, NAD, zhrnutie dňa, obrázky) sú vypnuté. Sledovanie súborov DPB (blob monitor) a vianočná výprava z dpb.sk fungujú ďalej.
+**SK:** BOT MOMENTÁLNE NEROBÍ ŽIADNE POŽIADAVKY NA imhd.sk. Najprv chcem získať oficiálne povolenie od prevádzkovateľa. Funkcie závislé od imhd.sk (kontrola vozidiel, špeciálne vozy, NAD, zhrnutie dňa, obrázky) sú vypnuté, okrem hodinovej kontroly jedinej stránky /ba/vyprava (pozri nižšie). Sledovanie súborov DPB (blob monitor) a vianočná výprava z dpb.sk fungujú ďalej.
 
-**EN:** THE BOT CURRENTLY MAKES NO REQUESTS TO imhd.sk. I want to obtain official permission from the operator first. All imhd.sk-dependent features (vehicle checks, special vehicles, NAD, daily summary, images) are disabled. The DPB file monitor (blob monitor) and the Christmas dispatch from dpb.sk keep working.
+**EN:** EXCEPT FOR ONE PAGE (see below), THE BOT CURRENTLY MAKES NO REQUESTS TO imhd.sk. I want to obtain official permission from the operator first. All imhd.sk-dependent features (vehicle checks, special vehicles, NAD, daily summary, images) are disabled. The DPB file monitor (blob monitor) and the Christmas dispatch from dpb.sk keep working.
 
 Zapnutie po získaní povolenia / To re-enable after permission is granted: `IMHD_ENABLED=1`.
+
+**JEDINÁ VÝNIMKA / ONLY EXCEPTION:** SK: sleduje sa len stránka `https://imhd.sk/ba/vyprava`, **najviac 24 požiadaviek za deň** (raz za hodinu), nič iné z imhd.sk. Bot iba pošle do súkromného Discordu, či je obľúbený voz vonku. Pri akomkoľvek nesúhlase s prevádzkou nekomerčného hobby bota píšte na **qrmahba@gmail.com** a vypne sa aj toto. EN: only the page `https://imhd.sk/ba/vyprava` is read, **at most 24 requests per day** (hourly), nothing else from imhd.sk; the bot just reports to a private Discord whether a favourite vehicle is out. Objections: **qrmahba@gmail.com**, it will be switched off immediately.
 
 ---
 

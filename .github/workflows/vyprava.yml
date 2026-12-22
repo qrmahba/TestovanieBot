@@ -1,0 +1,67 @@
+# Hodinové sledovanie JEDINEJ stránky https://imhd.sk/ba/vyprava (NAJVIAC 24 požiadaviek za deň).
+# Ostatné sťahovanie z imhd.sk ostáva VYPNUTÉ (pozri watch.yml, IMHD_ENABLED=0). Bot len pošle do súkromného
+# Discordu, či je sledovaný voz (watch_evc.txt) vonku. Námietky: qrmahba@gmail.com - vypne sa aj toto.
+# ONLY https://imhd.sk/ba/vyprava is read, max 24 requests/day. Objections: qrmahba@gmail.com.
+name: vyprava
+
+on:
+  schedule:
+    - cron: "11 * * * *"   # raz za hodinu = 24 požiadaviek denne
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  vyprava:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: vyprava
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install aiohttp beautifulsoup4 python-dotenv pillow
+
+      - name: Obnov stav (počítadlo požiadaviek, už ohlásené vozidlá)
+        uses: actions/cache/restore@v4
+        with:
+          path: vyprava_state.json
+          key: vyprava-none
+          restore-keys: vyprava-
+
+      - name: Skontroluj výpravu
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          VYPRAVA_ENABLED: "1"   # zapína LEN stránku /ba/vyprava, IMHD_ENABLED ostáva vypnuté ("0" = vypnúť aj toto)
+          IMHD_ENABLED: "0"
+        run: python bot.py --vyprava
+
+      - name: Ulož stav
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: vyprava_state.json
+          key: vyprava-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Ulož stránku na kontrolu (len keď sa nepodarilo prečítať tabuľku)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vyprava-debug
+          path: vyprava_debug.html
+          if-no-files-found: ignore
+
+      - name: Udrž plánovač aktívny
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow enable vyprava.yml

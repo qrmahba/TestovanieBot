@@ -6,6 +6,8 @@
 # bot sa identifikuje v User-Agent. Obsah patrí imhd.sk a jeho autorom. Podrobnosti: hlavička bot.py a
 # NOTICE.md. Ozvite sa cez repozitár, ak máte výhrady, upravíme alebo vypneme.
 # Private, non-commercial tool; output only to a private Discord; contact the repo owner to throttle/stop.
+# JEDINÁ VÝNIMKA: stránku https://imhd.sk/ba/vyprava číta samostatný workflow vyprava.yml, najviac 24 požiadaviek denne
+# (raz za hodinu). Tento workflow (watch) ďalej nesťahuje z imhd.sk nič. Námietky: qrmahba@gmail.com (vypne sa aj to).
 name: watch
 
 on:

@@ -7,6 +7,13 @@
   Reason: I want to obtain official permission from the imhd.sk operator first.
   Bot teraz nerobí ŽIADNE požiadavky na imhd.sk (ani vozidlá, ani NAD, ani obrázky).
   Zapnutie po získaní povolenia: nastav env IMHD_ENABLED=1 (pozri .github/workflows/watch.yml).
+
+  JEDINÁ VÝNIMKA (samostatný príznak VYPRAVA_ENABLED, workflow vyprava.yml): sleduje sa LEN stránka
+  https://imhd.sk/ba/vyprava, NAJVIAC 24 POŽIADAVIEK ZA DEŇ (raz za hodinu), jeden pokus bez opakovania.
+  Bot len pošle do súkromného Discordu, či je obľúbený voz vonku. Pri akomkoľvek nesúhlase s prevádzkou
+  tohto nekomerčného hobby bota píšte na qrmahba@gmail.com a vypne sa aj toto.
+  ONLY EXCEPTION: just the page https://imhd.sk/ba/vyprava is read, at most 24 requests per day (hourly).
+  Objections: qrmahba@gmail.com - it will be switched off immediately.
 ████████████████████████████████████████████████████████████████████████████████
 
 ╔══════════════════════════════════════════════════════════════════════════════╗
@@ -99,7 +106,7 @@ BLOB_CHANNEL_ID = env_int("BLOB_CHANNEL_ID", CHANNEL_ID)
 
 WEBHOOK_URL = os.getenv("DISCORD_WEBHOOK_URL", "")       # ak je nastavené, bot token netreba
 DB_PATH = os.getenv("DB_PATH", "state.db")
-USER_AGENT = os.getenv("USER_AGENT", "dpb-imhd-watcher/1.0 (private non-commercial hobby tool; https://github.com/qrmahba/TestovanieBot)")
+USER_AGENT = os.getenv("USER_AGENT", "dpb-imhd-watcher/1.0 (private non-commercial hobby tool; https://github.com/qrmahba/TestovanieBot; contact: qrmahba@gmail.com)")
 LINE_IMG_URL = "https://commons.wikimedia.org/wiki/Special:FilePath/Linka_{line}_(Bratislava).svg?width=500"
 # linky, ktorých súbor na Commons má iný názov (letné verzie): Linka_A_Leto_(Bratislava).svg
 LINE_IMG_NAMES = {"A": "A_Leto", "H": "H_Leto", "M": "M_Leto"}
@@ -118,6 +125,15 @@ IMHD_MAX_MINUTES = env_float("IMHD_MAX_MINUTES", 0)      # poistka: max dĺžka 
 IMHD_FULL_CYCLE_H = env_float("IMHD_FULL_CYCLE_H", 24)    # každé existujúce vozidlo sa skontroluje raz za X hodín
 IMHD_MISSING_CYCLE_H = env_float("IMHD_MISSING_CYCLE_H", 168)  # prázdne ID raz za X hodín
 IMHD_MAX_ERRORS = env_int("IMHD_MAX_ERRORS", 10)          # po toľkých chybách za sebou sa prechod zastaví
+
+# imhd.sk/ba/vyprava - JEDINÁ povolená výnimka z vypnutého imhd.sk (samostatný príznak, nezapína nič iné)
+# Číta sa VÝHRADNE stránka https://imhd.sk/ba/vyprava (adresa je napevno v kóde, nedá sa zmeniť cez env), najviac
+# 24 požiadaviek za deň (raz za hodinu), jeden pokus bez opakovania. Hlási len, či je sledovaný voz (watch_evc.txt) vonku.
+VYPRAVA_ENABLED = os.getenv("VYPRAVA_ENABLED", "0").strip().lower() in ("1", "true", "yes", "on")
+VYPRAVA_URL = "https://imhd.sk/ba/vyprava"
+VYPRAVA_MAX_PER_DAY = min(24, env_int("VYPRAVA_MAX_PER_DAY", 24))   # env môže limit len znížiť
+VYPRAVA_MIN_GAP_MIN = 45                                            # min. odstup dvoch požiadaviek (min)
+VYPRAVA_STATE = os.getenv("VYPRAVA_STATE", "vyprava_state.json")
 
 # Azure blob
 BLOB_BASE = os.getenv("BLOB_BASE", "https://dpba.blob.core.windows.net/media")
@@ -2172,6 +2188,124 @@ async def run_once(scheduled=False, summary_now=False, xmas_now=False, speci_now
         await session.close()
 
 
+# ----------------------------------------------------------------------------- imhd.sk/ba/vyprava (len táto stránka)
+VYPRAVA_PAIR_RE = re.compile(r"([0-9A-Za-z]+(?:\s*\+\s*[0-9A-Za-z]+)*)\s*/\s*(\d+[A-Za-z]?)")
+
+
+def parse_vyprava(html):
+    """Stránka 'Výprava ku dňu D.M.RRRR': tabuľka Linka | Vozidlá, vozidlá v tvare '7455/12' (spojené '7917+7918/17b').
+    Vráti (dátum alebo None, [(linka, poradie, [EVČ, ...])])."""
+    from bs4 import BeautifulSoup
+    soup = BeautifulSoup(html or "", "html.parser")
+    m = re.search(r"ku\s+d[ňn]u\s+(\d{1,2}\.\s*\d{1,2}\.\s*\d{4})", soup.get_text(" "))
+    date = re.sub(r"\s+", "", m[1]) if m else None
+    rows = []
+    for tr in soup.find_all("tr"):
+        cells = tr.find_all(["td", "th"])
+        if len(cells) < 2:
+            continue
+        line = cells[0].get_text(" ", strip=True)
+        if not line or line.lower() == "linka":
+            continue
+        for v in VYPRAVA_PAIR_RE.finditer(cells[1].get_text(" ", strip=True)):
+            rows.append((line, v[2], [e.strip() for e in v[1].split("+")]))
+    return date, rows
+
+
+def vyprava_hits(rows, watched):
+    """Sledované vozidlá vo výprave: [(evč, typ, linka, poradie)]; watched = [(evč, typ, id)] z watch_evc.txt."""
+    types = {evc: typ for evc, typ, _ in watched}
+    return [(evc, types[evc], line, order) for line, order, evcs in rows for evc in evcs if evc in types]
+
+
+def load_vyprava_state():
+    try:
+        with open(VYPRAVA_STATE, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save_vyprava_state(st):
+    with open(VYPRAVA_STATE, "w", encoding="utf-8") as f:
+        json.dump(st, f, ensure_ascii=False)
+
+
+async def run_vyprava(test_file=None):
+    """Raz za hodinu načíta JEDINÚ stránku imhd.sk/ba/vyprava a na Discord pošle sledované vozidlá, ktoré pribudli.
+    Poistky: samostatný príznak VYPRAVA_ENABLED, max 24 požiadaviek za deň, min. odstup 45 min, jeden pokus bez
+    opakovania (pri chybe sa počká na ďalšiu hodinu). test_file = lokálny HTML súbor: bez siete a bez Discordu."""
+    watched = load_watched_evc()
+    if test_file:
+        with open(test_file, encoding="utf-8") as f:
+            date, rows = parse_vyprava(f.read())
+        print(f"dátum: {date}, riadkov vozidiel: {len(rows)}")
+        for hit in vyprava_hits(rows, watched):
+            print("sledovaný voz vo výprave:", hit)
+        return
+    if not VYPRAVA_ENABLED:
+        log.info("Sledovanie imhd.sk/ba/vyprava je vypnuté (VYPRAVA_ENABLED), nesťahujem nič.")
+        return
+    if not WEBHOOK_URL:
+        raise SystemExit("Nastav DISCORD_WEBHOOK_URL")
+    now, today = time.time(), local_now().strftime("%Y-%m-%d")
+    st = load_vyprava_state()
+    if st.get("day") != today:   # nový deň: nový počítadlo požiadaviek
+        st["day"], st["requests"] = today, 0
+    if st["requests"] >= VYPRAVA_MAX_PER_DAY:
+        log.info("Denný limit %d požiadaviek na imhd.sk/ba/vyprava vyčerpaný, končím.", VYPRAVA_MAX_PER_DAY)
+        save_vyprava_state(st)
+        return
+    if now - float(st.get("last_ts", 0)) < VYPRAVA_MIN_GAP_MIN * 60:
+        log.info("Posledná požiadavka bola pred menej než %d min, končím.", VYPRAVA_MIN_GAP_MIN)
+        save_vyprava_state(st)
+        return
+    if not watched:
+        log.info("watch_evc.txt je prázdny, nie je čo sledovať.")
+        return
+    st["requests"] += 1
+    st["last_ts"] = now
+    save_vyprava_state(st)   # počíta sa aj pri chybe, aby sa nikdy nepresiahol limit
+    session = make_session()
+    try:
+        try:
+            async with session.get(VYPRAVA_URL) as r:
+                status, html = r.status, (await r.text() if r.status == 200 else "")
+        except (aiohttp.ClientError, asyncio.TimeoutError) as e:
+            log.warning("imhd.sk/ba/vyprava: chyba %r, skúsim o hodinu", e)
+            return
+        if status != 200:
+            log.warning("imhd.sk/ba/vyprava: HTTP %s, skúsim o hodinu (bez opakovania)", status)
+            return
+        date, rows = parse_vyprava(html)
+        notify = make_webhook_notify(session)
+        if not rows:
+            with open("vyprava_debug.html", "w", encoding="utf-8") as f:
+                f.write(html)
+            if st.get("warned") != today:   # upozornenie najviac raz za deň
+                st["warned"] = today
+                await notify(IMHD_CHANNEL_ID, "Výprava z imhd.sk",
+                             "⚠️ Stránku výpravy sa nepodarilo prečítať (nenašiel som tabuľku vozidiel). Možno sa zmenila.", None)
+            return
+        date = date or today_str()
+        seen = {k for k in st.get("seen", []) if k.startswith(date + "|")}   # staré dni sa zabúdajú
+        badges = {}
+        for evc, typ, line, order in vyprava_hits(rows, watched):
+            key = f"{date}|{evc}|{line}/{order}"
+            if key in seen:
+                continue
+            seen.add(key)
+            badge = await fetch_line_image(session, line, badges)
+            text, image = run_card(badge, date, line, order, CARD_STYLES.get(evc), "Vo výprave")
+            await notify(IMHD_CHANNEL_ID, f"EVČ {label_of(evc, typ)}", text, VYPRAVA_URL, image)
+            log.info("Vo výprave: %s %s/%s", evc, line, order)
+        st["seen"] = sorted(seen)
+        save_vyprava_state(st)
+    finally:
+        await session.close()
+
+
 async def run_webhook():
     """Režim bez bota: len posiela embedy cez webhook."""
     session = make_session()
@@ -2973,6 +3107,9 @@ if __name__ == "__main__":
     ap.add_argument("--time", default=os.getenv("MANUAL_TIME", ""), help="s --manual --sub: čas hradenia, napr. 4:00-5:00")
     ap.add_argument("--nad", default=os.getenv("MANUAL_NAD", ""), metavar="TEXT",
                     help="s --manual: hlásenie NAD, napr. \"X4: 4248 SOR NB 18/81, 3223 Solaris New Urbino 18/82\" (úsek určí bot podľa poradia)")
+    ap.add_argument("--vyprava", action="store_true",
+                    help="raz za hodinu: načíta LEN imhd.sk/ba/vyprava (max 24 požiadaviek denne) a ohlási sledované vozidlá; vyžaduje VYPRAVA_ENABLED=1")
+    ap.add_argument("--vyprava-test", metavar="SÚBOR.html", help="rozparsuje uložený HTML súbor výpravy (bez siete a bez Discordu)")
     ap.add_argument("--msg-title", default=os.getenv("MANUAL_MSG_TITLE", ""), help="s --manual: nadpis vlastnej správy (nepovinný)")
     ap.add_argument("--msg-text", default=os.getenv("MANUAL_MSG_TEXT", ""), help="s --manual: text vlastnej správy (nepovinný; \\n = nový riadok)")
     ap.add_argument("--msg-image", default=os.getenv("MANUAL_MSG_IMAGE", ""), help="s --manual: odkaz na obrázok vlastnej správy (nepovinný)")
@@ -2984,7 +3121,11 @@ if __name__ == "__main__":
     ap.add_argument("--preview", metavar="SÚBOR.png",
                     help="s --manual: obrázok len uloží do súboru, na Discord nič neposiela")
     args = ap.parse_args()
-    if args.manual:
+    if args.vyprava_test:
+        asyncio.run(run_vyprava(args.vyprava_test))
+    elif args.vyprava:
+        asyncio.run(run_vyprava())
+    elif args.manual:
         asyncio.run(run_manual(args))
     elif args.test_id:
         asyncio.run(test_id(args.test_id))
