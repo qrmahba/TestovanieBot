@@ -311,13 +311,21 @@ def parse_dispatch(text):
     return list(dict.fromkeys(out))
 
 
-def load_watched_evc():
-    """Riadky 'EVČ (Typ) - ID', napr. '215 (T2) - 165'. Typ aj ID sú voliteľné.
+NO_SUMMARY_TAG = re.compile(r"\[\s*bez\s+zhrnutia\s*\]", re.I)
+
+
+def load_watched_evc(for_summary=False):
+    """Riadky 'EVČ (Typ) - ID', napr. '215 (T2) - 165'. Typ aj ID sú voliteľné. Riadok so značkou [bez zhrnutia]
+    sa sleduje (hlási sa vo výprave), ale do zhrnutia dňa sa nedáva (for_summary=True ho vynechá).
     Vráti [(evč, typ alebo '', id alebo 0)]."""
     out = []
     if os.path.exists(EVC_WATCH_FILE):
         for line in open(EVC_WATCH_FILE, encoding="utf-8-sig"):
             line = line.split("#", 1)[0].strip()
+            if NO_SUMMARY_TAG.search(line):
+                if for_summary:
+                    continue
+                line = NO_SUMMARY_TAG.sub("", line).strip()
             m = re.match(r"([^\s(]+)\s*(?:\((.*)\))?\s*(?:[-–—]\s*(\d+))?$", line)
             if m:
                 out.append((m.group(1), (m.group(2) or "").strip(), int(m.group(3) or 0)))
@@ -590,12 +598,38 @@ def norm_type(t):
     return " ".join((t or "").split()).casefold()
 
 
+# typ vozidla podľa EVČ (od, do, typ); prvá zhoda platí. '*' v type sa zobrazí ako čiarka.
+EVC_TYPE_RANGES = [
+    (1800, 1899, "SOR NB 18"), (4200, 4299, "SOR NB 18"), (3500, 3599, "SOR NS 18"), (2500, 2599, "SOR NS 12"),
+    (1020, 1030, "SOR NB 12"), (2020, 2060, "SOR NB 12"), (1041, 1070, "Iveco Urbanway 12M"),
+    (4900, 4999, "Mercedes-Benz CapaCity"), (2400, 2499, "Iveco Urbanway 10*5M"),
+    (6800, 6899, "Škoda 31 Tr SOR"), (6101, 6119, "Škoda 30 TrDG SOR"), (6000, 6099, "Škoda 30 Tr SOR"),
+    (6120, 6140, "SOR TNS 12"), (6700, 6799, "Škoda 27 Tr Solaris"), (6900, 6999, "megatbus"),
+    (3400, 3499, "SOR NSG 18"), (7400, 7499, "Škoda 29T ForCity Plus"), (7500, 7599, "Škoda 30T ForCity Plus"),
+    (7700, 7899, "T3"), (7900, 7999, "T6"), (7000, 7199, "K2"), (1908, 1908, "minisrot"),
+    (1910, 1920, "Solaris Urbino 8"), (3200, 3299, "Solaris New Urbino 18"), (3300, 3399, "Otokar Kent C 18"),
+    (2000, 2015, "Solaris Urbino 10"),
+]
+
+
+def vehicle_type(evc):
+    """Typ vozidla podľa evidenčného čísla (EVC_TYPE_RANGES), alebo '' keď ho nepoznám."""
+    m = re.fullmatch(r"#?(\d{4})", str(evc or "").strip())
+    if m:
+        n = int(m[1])
+        for lo, hi, typ in EVC_TYPE_RANGES:
+            if lo <= n <= hi:
+                return typ.replace("*", ",")
+    return ""
+
+
 def label_of(evc, typ, vid=0):
+    typ = typ or vehicle_type(evc)
     base = f"{evc} ({typ})" if typ else evc
     return f"{base} - {vid}" if vid else base
 
 
-def resolve_watched(db):
+def resolve_watched(db, for_summary=False):
     """Pre každý riadok z watch_evc nájde vozidlá. Vráti [((evč, typ, id), zhody, všetky s tým evč)]."""
     by_evc, by_id = {}, {}
     for vid, state in db.execute("SELECT id, state FROM vehicles WHERE missing=0 AND state IS NOT NULL"):
@@ -603,7 +637,7 @@ def resolve_watched(db):
         by_evc.setdefault(evc_of(data), []).append((vid, data))
         by_id[vid] = data
     out = []
-    for evc, typ, wanted in load_watched_evc():
+    for evc, typ, wanted in load_watched_evc(for_summary):
         same = by_evc.get(evc, [])
         if wanted:  # ID má prednosť pred EVČ a typom
             hits = [(wanted, by_id[wanted])] if wanted in by_id else []
@@ -1794,8 +1828,9 @@ class ImhdMonitor:
     async def manual_summary_rows(self, today):
         """Riadky zhrnutia z ručne zadaných vypravení za dnešok. Každé sledované EVČ z watch_evc má svoj riadok
         (bez záznamu = 'vozidlo dnes nejazdilo'); ručne zadané vozidlo, ktoré vo watch_evc nie je, sa pridá na koniec."""
-        entries = [e for e in load_manual_runs() if day_key(f"{e['date']} -") == day_key(today)]
-        slots = [{"evc": evc, "typ": typ, "entries": []} for evc, typ, _ in load_watched_evc()]
+        hidden = {evc for evc, _, _ in load_watched_evc()} - {evc for evc, _, _ in load_watched_evc(True)}   # [bez zhrnutia]
+        entries = [e for e in load_manual_runs() if day_key(f"{e['date']} -") == day_key(today) and e["evc"] not in hidden]
+        slots = [{"evc": evc, "typ": typ, "entries": []} for evc, typ, _ in load_watched_evc(True)]
         extra = []
         for e in entries:
             same = [s for s in slots if s["evc"] == e["evc"]]
@@ -1821,7 +1856,7 @@ class ImhdMonitor:
 
     async def imhd_summary_rows(self, today):
         rows = []
-        for (evc, _, wanted), hits, _ in resolve_watched(self.db):
+        for (evc, _, wanted), hits, _ in resolve_watched(self.db, True):
             if not hits:
                 rows.append({"evc": evc, "runs": [], "bow": False, "note": "vozidlo som nenašiel"})
             for vid, data in hits:
@@ -2823,6 +2858,7 @@ async def send_substitute(session, notify, date, sub, evc, typ, time_text, broke
     (alebo len poradie). Obrázok: [výstraha] pôvodná linka /poradie [výstraha], pod tým NÁHRADNÝ VOZ:, typ a EVČ
     a predpokladaný čas hradenia. Tematický podklad, ak ho má EVČ pokazeného vozu."""
     line, order = parse_sub(sub)
+    typ = typ or vehicle_type(evc)
     warn = local_line_image("⚠")
     badge = await fetch_line_image(session, line, {}) if line else None
     style = CARD_STYLES.get(broken or evc)
@@ -2918,7 +2954,7 @@ def describe_vehicle(v, types=None, now=None):
     evc = str(v.get("vehiclenumber") or "").strip().lstrip("#")
     mode = GEO_ROUTE_TYPES.get(v.get("routetype")) or v.get("mode") or (
         f"typ dopravy {v.get('routetype')}" if v.get("routetype") is not None else "")
-    typ = types.get(evc, "")
+    typ = types.get(evc, "") or vehicle_type(evc)
     line = str(v.get("routenumber") if v.get("routenumber") not in (None, 0) else "").strip()
     rows = [f"**EVČ:** {evc or '?'}" + (f" ({typ})" if typ else " (model vozidla zdroj neuvádza)"),
             f"**Doprava:** {mode or '?'}",
@@ -2991,7 +3027,7 @@ async def run_manual(args):
     evc = (args.evc or "").strip().lstrip("#").strip()
     if (run or sub) and not evc:
         raise SystemExit("Chýba evidenčné číslo vozidla (--evc).")
-    typ = " ".join((args.typ or "").split())
+    typ = " ".join((args.typ or "").split()) or vehicle_type(evc)
     if not args.preview and not WEBHOOK_URL:
         raise SystemExit("Nastav DISCORD_WEBHOOK_URL (alebo použi --preview súbor.png, nič sa potom nepošle).")
     if remove:

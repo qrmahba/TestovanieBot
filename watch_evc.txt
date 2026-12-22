@@ -7,3 +7,8 @@
 4905 (Mercedes-Benz O 530 GL CapaCity)
 4927 (Mercedes-Benz O 530 GL CapaCity)
 6833 (Škoda 31 Tr SOR)
+# Len hlásenie vo výprave (imhd.sk/ba/vyprava), do zhrnutia dňa sa nedávajú; typ určí bot podľa EVČ:
+4924 [bez zhrnutia]
+1908 [bez zhrnutia]
+7819 [bez zhrnutia]
+7103 [bez zhrnutia]
