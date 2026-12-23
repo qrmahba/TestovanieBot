@@ -66,6 +66,7 @@ Ručné vypravenie (BEZ imhd.sk, funguje aj keď je imhd vypnuté): na Discord p
 """
 import argparse
 import asyncio
+import hashlib
 import html as htmllib
 import io
 import json
@@ -609,6 +610,7 @@ EVC_TYPE_RANGES = [
     (7700, 7899, "T3"), (7900, 7999, "T6"), (7000, 7199, "K2"), (1908, 1908, "minisrot"),
     (1910, 1920, "Solaris Urbino 8"), (3200, 3299, "Solaris New Urbino 18"), (3300, 3399, "Otokar Kent C 18"),
     (2000, 2015, "Solaris Urbino 10"),
+    (2250, 2250, "SOR NB 18"),   # z ručnej NAD X9 (rad 22xx v zozname zatiaľ chýba)
 ]
 
 
@@ -2227,6 +2229,11 @@ async def run_once(scheduled=False, summary_now=False, xmas_now=False, speci_now
 VYPRAVA_PAIR_RE = re.compile(r"([0-9A-Za-z]+(?:\s*\+\s*[0-9A-Za-z]+)*)\s*/\s*(\d+[A-Za-z]?)")
 
 
+def is_nad_line(line):
+    """Linky náhradnej autobusovej dopravy: X1, X3, X32, ..."""
+    return bool(re.fullmatch(r"[Xx]\d+", str(line or "").strip()))
+
+
 def parse_vyprava(html):
     """Stránka 'Výprava ku dňu D.M.RRRR': tabuľka Linka | Vozidlá, vozidlá v tvare '7455/12' (spojené '7917+7918/17b').
     Vráti (dátum alebo None, [(linka, poradie, [EVČ, ...])])."""
@@ -2326,7 +2333,20 @@ async def run_vyprava(test_file=None):
         date = date or today_str()
         seen = {k for k in st.get("seen", []) if k.startswith(date + "|")}   # staré dni sa zabúdajú
         badges = {}
-        for evc, typ, line, order in vyprava_hits(rows, watched):
+        hits = vyprava_hits(rows, watched)
+        # NAD (linky X..): sledovaný voz na náhradnej doprave sa hlási ako NAD (celá linka naraz, ako pri ručnej NAD)
+        for line in sorted({h[2] for h in hits if is_nad_line(h[2])}):
+            entries = sorted({(int(o), e, "") for ln, o, evcs in rows if ln == line and o.isdigit() for e in evcs})
+            sig = hashlib.md5(",".join(f"{o}:{e}" for o, e, _ in entries).encode()).hexdigest()[:10]
+            key = f"{date}|nad|{line}|{sig}"
+            if key in seen:
+                continue
+            seen.add(key)
+            await send_manual_nad(session, notify, date, line.upper(), entries)
+            log.info("NAD %s z výpravy: %d vozidiel", line, len(entries))
+        for evc, typ, line, order in hits:
+            if is_nad_line(line):
+                continue
             key = f"{date}|{evc}|{line}/{order}"
             if key in seen:
                 continue
@@ -2336,8 +2356,8 @@ async def run_vyprava(test_file=None):
             await notify(IMHD_CHANNEL_ID, f"EVČ {label_of(evc, typ)}", text, VYPRAVA_URL, image)
             log.info("Vo výprave: %s %s/%s", evc, line, order)
         # záložné vozidlo: pri sledovanom voze na L/6 sa objaví L/6a (6b, ...) = porucha, zapisuje sa ako náhradný voz
-        for evc, typ, line, order in vyprava_hits(rows, watched):
-            if not order.isdigit():
+        for evc, typ, line, order in hits:
+            if not order.isdigit() or is_nad_line(line):
                 continue
             for line2, order2, evcs2 in rows:
                 if line2 != line or not re.fullmatch(rf"{order}[A-Za-z]", order2):
