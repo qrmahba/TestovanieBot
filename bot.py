@@ -2255,6 +2255,30 @@ def parse_vyprava(html):
     return date, rows
 
 
+def vyprava_covers(rows, line, order):
+    """Pri poradí s písmenom (98/2a, 98/2b) vozidlá, ktoré toto vozidlo hradí: poradie bez písmena a všetky
+    nižšie písmená na tej istej linke. [(poradie, 'EVČ')] v poradí /2, /2a, ...; bez písmena = []."""
+    m = re.fullmatch(r"(\d+)([A-Za-z])", order or "")
+    if not m:
+        return []
+    base, letter = m[1], m[2].lower()
+    wanted = [base] + [base + chr(c) for c in range(ord("a"), ord(letter))]
+    found = {o.lower(): "+".join(e) for ln, o, e in rows if ln == line}
+    return [(o, found[o]) for o in wanted if o in found]
+
+
+def covers_text(covers):
+    """'Vozidlo hradí vozidlo:' / 'Vozidlo hradí vozidlá:' s riadkmi '#EVČ (typ)' (pri viacerých s '/poradie')."""
+    if not covers:
+        return ""
+    def veh(evc):
+        typ = vehicle_type(evc)
+        return f"#{evc}" + (f" ({typ})" if typ else "")
+    if len(covers) == 1:
+        return f"Vozidlo hradí vozidlo:\n{veh(covers[0][1])}"
+    return "Vozidlo hradí vozidlá:\n" + "\n".join(f"/{o} {veh(e)}" for o, e in covers)
+
+
 def vyprava_hits(rows, watched):
     """Sledované vozidlá vo výprave: [(evč, typ, linka, poradie)]; watched = [(evč, typ, id)] z watch_evc.txt."""
     types = {evc: typ for evc, typ, _ in watched}
@@ -2355,6 +2379,8 @@ async def run_vyprava(test_file=None):
             seen.add(key)
             badge = await fetch_line_image(session, line, badges)
             text, image = run_card(badge, date, line, order, CARD_STYLES.get(evc), "Vo výprave")
+            if covers_text(vyprava_covers(rows, line, order)):
+                text += "\n\n" + covers_text(vyprava_covers(rows, line, order))
             await notify(IMHD_CHANNEL_ID, f"EVČ {label_of(evc, typ)}", text, VYPRAVA_URL, image)
             log.info("Vo výprave: %s %s/%s", evc, line, order)
         # záložné vozidlo: pri sledovanom voze na L/6 sa objaví L/6a (6b, ...) = porucha, zapisuje sa ako náhradný voz
