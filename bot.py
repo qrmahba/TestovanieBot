@@ -610,7 +610,8 @@ EVC_TYPE_RANGES = [
     (7700, 7899, "T3"), (7900, 7999, "T6"), (7000, 7199, "K2"), (1908, 1908, "minisrot"),
     (1910, 1920, "Solaris Urbino 8"), (3200, 3299, "Solaris New Urbino 18"), (3300, 3399, "Otokar Kent C 18"),
     (2000, 2015, "Solaris Urbino 10"),
-    (2250, 2250, "SOR NB 18"),   # z ručnej NAD X9 (rad 22xx v zozname zatiaľ chýba)
+    (2200, 2299, "SOR NB 18"), (3000, 3099, "SOR NS 12 Electric"), (2600, 2605, "Solaris Urbino 12 Hydrogen"),
+    (2610, 2614, "Otokar e-Kent C 12"),
 ]
 
 
