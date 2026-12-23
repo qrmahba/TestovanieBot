@@ -2334,9 +2334,12 @@ async def run_vyprava(test_file=None):
         seen = {k for k in st.get("seen", []) if k.startswith(date + "|")}   # staré dni sa zabúdajú
         badges = {}
         hits = vyprava_hits(rows, watched)
-        # NAD (linky X..): sledovaný voz na náhradnej doprave sa hlási ako NAD (celá linka naraz, ako pri ručnej NAD)
-        for line in sorted({h[2] for h in hits if is_nad_line(h[2])}):
+        # NAD (linky X..): každá linka náhradnej dopravy vo výprave sa hlási ako NAD (celá linka naraz, ako pri ručnej
+        # NAD), aj keď na nej nie je žiadny sledovaný voz; sledovaný voz sa navyše hlási ako obyčajné vypravenie
+        for line in sorted({ln for ln, _, _ in rows if is_nad_line(ln)}):
             entries = sorted({(int(o), e, "") for ln, o, evcs in rows if ln == line and o.isdigit() for e in evcs})
+            if not entries:
+                continue
             sig = hashlib.md5(",".join(f"{o}:{e}" for o, e, _ in entries).encode()).hexdigest()[:10]
             key = f"{date}|nad|{line}|{sig}"
             if key in seen:
@@ -2345,8 +2348,6 @@ async def run_vyprava(test_file=None):
             await send_manual_nad(session, notify, date, line.upper(), entries)
             log.info("NAD %s z výpravy: %d vozidiel", line, len(entries))
         for evc, typ, line, order in hits:
-            if is_nad_line(line):
-                continue
             key = f"{date}|{evc}|{line}/{order}"
             if key in seen:
                 continue
