@@ -1,13 +1,11 @@
-# Hodinové sledovanie JEDINEJ stránky https://imhd.sk/ba/vyprava (NAJVIAC 24 požiadaviek za deň).
+# Ručné spustenie kontroly JEDINEJ stránky https://imhd.sk/ba/vyprava (NAJVIAC 24 požiadaviek za deň).
 # Ostatné sťahovanie z imhd.sk ostáva VYPNUTÉ (pozri watch.yml, IMHD_ENABLED=0). Bot len pošle do súkromného
 # Discordu, či je sledovaný voz (watch_evc.txt) vonku. Námietky: qrmahba@gmail.com - vypne sa aj toto.
 # ONLY https://imhd.sk/ba/vyprava is read, max 24 requests/day. Objections: qrmahba@gmail.com.
 name: vyprava
 
 on:
-  schedule:
-    - cron: "11 * * * *"   # raz za hodinu = 24 požiadaviek denne
-  workflow_dispatch:
+  workflow_dispatch:   # len ručné spustenie; hodinové spúšťanie ide z watch.yml (GitHub schedule je nespoľahlivý)
 
 permissions:
   actions: write

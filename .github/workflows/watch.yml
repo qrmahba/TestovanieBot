@@ -6,8 +6,9 @@
 # bot sa identifikuje v User-Agent. Obsah patrí imhd.sk a jeho autorom. Podrobnosti: hlavička bot.py a
 # NOTICE.md. Ozvite sa cez repozitár, ak máte výhrady, upravíme alebo vypneme.
 # Private, non-commercial tool; output only to a private Discord; contact the repo owner to throttle/stop.
-# JEDINÁ VÝNIMKA: stránku https://imhd.sk/ba/vyprava číta samostatný workflow vyprava.yml, najviac 24 požiadaviek denne
-# (raz za hodinu). Tento workflow (watch) ďalej nesťahuje z imhd.sk nič. Námietky: qrmahba@gmail.com (vypne sa aj to).
+# JEDINÁ VÝNIMKA: stránku https://imhd.sk/ba/vyprava číta úloha `vyprava` nižšie (spúšťa ju rovnaký 15-minútový budík
+# ako celé watch, ale bot ju pustí najviac raz za hodinu, max 24 požiadaviek denne). Zvyšok watch nesťahuje z imhd.sk nič.
+# Námietky: qrmahba@gmail.com (vypne sa aj to).
 name: watch
 
 on:
@@ -231,3 +232,51 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: gh workflow enable watch.yml
+
+  vyprava:
+    # Hodinová kontrola JEDINEJ stránky imhd.sk/ba/vyprava (sledované vozy zo watch_evc.txt). Beží pri každom
+    # 15-minútovom budíku (schedule aj workflow_dispatch zvonku), ale bot sám pustí požiadavku najviac raz za hodinu
+    # (odstup 55 min) a najviac 24 krát denne. Nezávisí od dlhej úlohy `run`, takže na ňu nečaká.
+    if: ${{ !cancelled() && ((!inputs.manual_run && !inputs.manual_nad && !inputs.manual_sub && !inputs.manual_random && !inputs.manual_remove && !inputs.manual_list && !inputs.manual_msg_title && !inputs.manual_msg_text && !inputs.manual_msg_image) || inputs.summary) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: vyprava
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install aiohttp beautifulsoup4 python-dotenv pillow
+
+      - name: Obnov stav (počítadlo požiadaviek, už ohlásené vozidlá)
+        uses: actions/cache/restore@v4
+        with:
+          path: vyprava_state.json
+          key: vyprava-none
+          restore-keys: vyprava-
+
+      - name: Skontroluj výpravu
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          VYPRAVA_ENABLED: "1"   # zapína LEN stránku /ba/vyprava ("0" = vypnúť aj toto)
+          IMHD_ENABLED: "0"
+        run: python bot.py --vyprava
+
+      - name: Ulož stav
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: vyprava_state.json
+          key: vyprava-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Ulož stránku na kontrolu (len keď sa nepodarilo prečítať tabuľku)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vyprava-debug
+          path: vyprava_debug.html
+          if-no-files-found: ignore

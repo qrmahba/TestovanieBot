@@ -132,7 +132,7 @@ IMHD_MAX_ERRORS = env_int("IMHD_MAX_ERRORS", 10)          # po toľkých chybác
 VYPRAVA_ENABLED = os.getenv("VYPRAVA_ENABLED", "0").strip().lower() in ("1", "true", "yes", "on")
 VYPRAVA_URL = "https://imhd.sk/ba/vyprava"
 VYPRAVA_MAX_PER_DAY = min(24, env_int("VYPRAVA_MAX_PER_DAY", 24))   # env môže limit len znížiť
-VYPRAVA_MIN_GAP_MIN = 45                                            # min. odstup dvoch požiadaviek (min)
+VYPRAVA_MIN_GAP_MIN = 55                                            # min. odstup dvoch požiadaviek (min); budík ide po 15 min -> raz za hodinu
 VYPRAVA_STATE = os.getenv("VYPRAVA_STATE", "vyprava_state.json")
 
 # Azure blob
@@ -2269,7 +2269,7 @@ def save_vyprava_state(st):
 
 async def run_vyprava(test_file=None):
     """Raz za hodinu načíta JEDINÚ stránku imhd.sk/ba/vyprava a na Discord pošle sledované vozidlá, ktoré pribudli.
-    Poistky: samostatný príznak VYPRAVA_ENABLED, max 24 požiadaviek za deň, min. odstup 45 min, jeden pokus bez
+    Poistky: samostatný príznak VYPRAVA_ENABLED, max 24 požiadaviek za deň, min. odstup 55 min, jeden pokus bez
     opakovania (pri chybe sa počká na ďalšiu hodinu). test_file = lokálny HTML súbor: bez siete a bez Discordu."""
     watched = load_watched_evc()
     if test_file:
