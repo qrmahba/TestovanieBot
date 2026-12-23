@@ -5,7 +5,12 @@
 name: vyprava
 
 on:
-  workflow_dispatch:   # len ručné spustenie; hodinové spúšťanie ide z watch.yml (GitHub schedule je nespoľahlivý)
+  workflow_dispatch:   # ručné spustenie (a hodinové volanie z Cloudflare); záloha ide z watch.yml
+    inputs:
+      ihned:
+        description: "Vypísať novinky z výpravy HNEĎ (preskočí odstup 55 min od poslednej kontroly; denný limit 24 požiadaviek platí ďalej). Pri hodinovom volaní z Cloudflare nechaj nezaškrtnuté"
+        type: boolean
+        default: false
 
 permissions:
   actions: write
@@ -39,6 +44,7 @@ jobs:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           VYPRAVA_ENABLED: "1"   # zapína LEN stránku /ba/vyprava, IMHD_ENABLED ostáva vypnuté ("0" = vypnúť aj toto)
           IMHD_ENABLED: "0"
+          VYPRAVA_FORCE: ${{ inputs.ihned }}
         run: python bot.py --vyprava
 
       - name: Ulož stav

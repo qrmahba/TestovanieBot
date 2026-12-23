@@ -135,6 +135,7 @@ VYPRAVA_URL = "https://imhd.sk/ba/vyprava"
 VYPRAVA_MAX_PER_DAY = min(24, env_int("VYPRAVA_MAX_PER_DAY", 24))   # env môže limit len znížiť
 VYPRAVA_MIN_GAP_MIN = 55                                            # min. odstup dvoch požiadaviek (min); budík ide po 15 min -> raz za hodinu
 VYPRAVA_STATE = os.getenv("VYPRAVA_STATE", "vyprava_state.json")
+VYPRAVA_FORCE = os.getenv("VYPRAVA_FORCE", "0").strip().lower() in ("1", "true", "yes", "on")   # ručne: preskočí len odstup, nie denný limit
 
 # Azure blob
 BLOB_BASE = os.getenv("BLOB_BASE", "https://dpba.blob.core.windows.net/media")
@@ -2324,7 +2325,9 @@ async def run_vyprava(test_file=None):
         log.info("Denný limit %d požiadaviek na imhd.sk/ba/vyprava vyčerpaný, končím.", VYPRAVA_MAX_PER_DAY)
         save_vyprava_state(st)
         return
-    if now - float(st.get("last_ts", 0)) < VYPRAVA_MIN_GAP_MIN * 60:
+    if VYPRAVA_FORCE:
+        log.info("Ručné spustenie: odstup medzi požiadavkami sa preskakuje (denný limit platí ďalej).")
+    elif now - float(st.get("last_ts", 0)) < VYPRAVA_MIN_GAP_MIN * 60:
         log.info("Posledná požiadavka bola pred menej než %d min, končím.", VYPRAVA_MIN_GAP_MIN)
         save_vyprava_state(st)
         return
