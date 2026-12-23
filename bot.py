@@ -2335,6 +2335,20 @@ async def run_vyprava(test_file=None):
             text, image = run_card(badge, date, line, order, CARD_STYLES.get(evc), "Vo výprave")
             await notify(IMHD_CHANNEL_ID, f"EVČ {label_of(evc, typ)}", text, VYPRAVA_URL, image)
             log.info("Vo výprave: %s %s/%s", evc, line, order)
+        # záložné vozidlo: pri sledovanom voze na L/6 sa objaví L/6a (6b, ...) = porucha, zapisuje sa ako náhradný voz
+        for evc, typ, line, order in vyprava_hits(rows, watched):
+            if not order.isdigit():
+                continue
+            for line2, order2, evcs2 in rows:
+                if line2 != line or not re.fullmatch(rf"{order}[A-Za-z]", order2):
+                    continue
+                evc2 = "+".join(evcs2)
+                key = f"{date}|nahr|{evc}|{line}/{order2}|{evc2}"
+                if key in seen:
+                    continue
+                seen.add(key)
+                await send_substitute(session, notify, date, f"{line}/{order}", evc2, "", "", broken=evc)
+                log.info("Náhradný voz za %s na %s/%s: %s (%s)", evc, line, order, evc2, order2)
         st["seen"] = sorted(seen)
         save_vyprava_state(st)
     finally:
