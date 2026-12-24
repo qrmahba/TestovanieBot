@@ -1,19 +1,15 @@
 #!/usr/bin/env python3
 """
 ████████████████████████████████████████████████████████████████████████████████
-  !!! SŤAHOVANIE Z imhd.sk JE MOMENTÁLNE VYPNUTÉ !!!
-  !!! DOWNLOADING FROM imhd.sk IS CURRENTLY DISABLED !!!
-  Dôvod: najprv chcem získať oficiálne povolenie od prevádzkovateľa imhd.sk.
-  Reason: I want to obtain official permission from the imhd.sk operator first.
-  Bot teraz nerobí ŽIADNE požiadavky na imhd.sk (ani vozidlá, ani NAD, ani obrázky).
-  Zapnutie po získaní povolenia: nastav env IMHD_ENABLED=1 (pozri .github/workflows/watch.yml).
-
-  (MOMENTÁLNE VYPNUTÉ: VYPRAVA_ENABLED=0, nesťahuje sa NIČ.) Pôvodná jediná výnimka (samostatný príznak VYPRAVA_ENABLED, workflow vyprava.yml): sleduje sa LEN stránka
-  https://imhd.sk/ba/vyprava, NAJVIAC 24 POŽIADAVIEK ZA DEŇ (raz za hodinu), jeden pokus bez opakovania.
-  Bot len pošle do súkromného Discordu, či je obľúbený voz vonku. Pri akomkoľvek nesúhlase s prevádzkou
-  tohto nekomerčného hobby bota píšte na qrmahba@gmail.com a vypne sa aj toto.
-  ONLY EXCEPTION: just the page https://imhd.sk/ba/vyprava is read, at most 24 requests per day (hourly).
-  Objections: qrmahba@gmail.com - it will be switched off immediately.
+  !!! ČÍTANIE Z imhd.sk AJ Z DPB JE MOMENTÁLNE VYPNUTÉ !!!
+  !!! READING FROM imhd.sk AND DPB IS CURRENTLY DISABLED !!!
+  Dôvod: najprv chcem získať oficiálne povolenie od prevádzkovateľov imhd.sk a DPB.
+  Reason: I want to obtain official permission from the imhd.sk and DPB operators first.
+  Bot teraz nerobí ŽIADNE požiadavky na imhd.sk ani na DPB (imhd vozidlá, NAD, zhrnutie, /ba/vyprava,
+  dpb.sk/vianoce, blob monitor). Fungujú len ručné funkcie (workflow watch); sťahujú sa len obrázky z Wikimedie.
+  Zapnutie po získaní povolenia: env IMHD_ENABLED=1, VYPRAVA_ENABLED=1, XMAS_DPB_ENABLED=1, BLOB_ENABLED=1
+  (pozri .github/workflows/watch.yml a vyprava.yml).
+  Objections / námietky: qrmahba@gmail.com
 ████████████████████████████████████████████████████████████████████████████████
 
 ╔══════════════════════════════════════════════════════════════════════════════╗
@@ -127,7 +123,7 @@ IMHD_FULL_CYCLE_H = env_float("IMHD_FULL_CYCLE_H", 24)    # každé existujúce 
 IMHD_MISSING_CYCLE_H = env_float("IMHD_MISSING_CYCLE_H", 168)  # prázdne ID raz za X hodín
 IMHD_MAX_ERRORS = env_int("IMHD_MAX_ERRORS", 10)          # po toľkých chybách za sebou sa prechod zastaví
 
-# imhd.sk/ba/vyprava - JEDINÁ povolená výnimka z vypnutého imhd.sk (samostatný príznak, nezapína nič iné)
+# imhd.sk/ba/vyprava - samostatný príznak; MOMENTÁLNE VYPNUTÉ (VYPRAVA_ENABLED=0), nezapína nič iné
 # Číta sa VÝHRADNE stránka https://imhd.sk/ba/vyprava (adresa je napevno v kóde, nedá sa zmeniť cez env), najviac
 # 24 požiadaviek za deň (raz za hodinu), jeden pokus bez opakovania. Hlási len, či je sledovaný voz (watch_evc.txt) vonku.
 VYPRAVA_ENABLED = os.getenv("VYPRAVA_ENABLED", "0").strip().lower() in ("1", "true", "yes", "on")

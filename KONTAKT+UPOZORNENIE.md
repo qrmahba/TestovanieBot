@@ -1,13 +1,13 @@
-# ⛔ SŤAHOVANIE Z imhd.sk JE MOMENTÁLNE VYPNUTÉ ⛔
-# ⛔ DOWNLOADING FROM imhd.sk IS CURRENTLY DISABLED ⛔
+# ⛔ ČÍTANIE Z imhd.sk AJ Z DPB JE MOMENTÁLNE VYPNUTÉ ⛔
+# ⛔ READING FROM imhd.sk AND DPB IS CURRENTLY DISABLED ⛔
 
-**SK:** BOT MOMENTÁLNE NEROBÍ ŽIADNE POŽIADAVKY NA imhd.sk. Najprv chcem získať oficiálne povolenie od prevádzkovateľa. Funkcie závislé od imhd.sk (kontrola vozidiel, špeciálne vozy, NAD, zhrnutie dňa, obrázky) sú vypnuté, okrem hodinovej kontroly jedinej stránky /ba/vyprava (pozri nižšie). Sledovanie súborov DPB (blob monitor) a vianočná výprava z dpb.sk fungujú ďalej.
+**SK:** BOT MOMENTÁLNE NEROBÍ ŽIADNE POŽIADAVKY NA imhd.sk ANI NA STRÁNKY DPB. Najprv chcem získať oficiálne povolenie od prevádzkovateľov. Vypnuté je všetko: kontrola vozidiel, špeciálne vozy, NAD, zhrnutie dňa z dát imhd.sk, sledovanie stránky `/ba/vyprava`, čítanie vianočnej výpravy z dpb.sk a sledovanie súborov DPB (blob monitor). Fungujú len ručné funkcie, ktoré zadáva majiteľ (workflow `watch`); sťahujú sa pri nich iba obrázky liniek z Wikimedia Commons.
 
-**EN:** EXCEPT FOR ONE PAGE (see below), THE BOT CURRENTLY MAKES NO REQUESTS TO imhd.sk. I want to obtain official permission from the operator first. All imhd.sk-dependent features (vehicle checks, special vehicles, NAD, daily summary, images) are disabled. The DPB file monitor (blob monitor) and the Christmas dispatch from dpb.sk keep working.
+**EN:** THE BOT CURRENTLY MAKES NO REQUESTS TO imhd.sk OR TO DPB WEBSITES. I want to obtain official permission from the operators first. Everything is disabled: vehicle checks, special vehicles, NAD, the daily summary from imhd.sk data, the `/ba/vyprava` page, the Christmas timetable from dpb.sk and the DPB file monitor. Only manual features entered by the owner (workflow `watch`) work; they fetch nothing but line images from Wikimedia Commons.
 
-Zapnutie po získaní povolenia / To re-enable after permission is granted: `IMHD_ENABLED=1`.
+Zapnutie po získaní povolenia / To re-enable after permission is granted: `IMHD_ENABLED=1`, `VYPRAVA_ENABLED=1`, `XMAS_DPB_ENABLED=1`, `BLOB_ENABLED=1`.
 
-**JEDINÁ VÝNIMKA / ONLY EXCEPTION:** SK: sleduje sa len stránka `https://imhd.sk/ba/vyprava`, **najviac 24 požiadaviek za deň** (raz za hodinu), nič iné z imhd.sk. Bot iba pošle do súkromného Discordu, či je obľúbený voz vonku. Pri akomkoľvek nesúhlase s prevádzkou nekomerčného hobby bota píšte na **qrmahba@gmail.com** a vypne sa aj toto. EN: only the page `https://imhd.sk/ba/vyprava` is read, **at most 24 requests per day** (hourly), nothing else from imhd.sk; the bot just reports to a private Discord whether a favourite vehicle is out. Objections: **qrmahba@gmail.com**, it will be switched off immediately.
+Pri akomkoľvek nesúhlase s prevádzkou tohto nekomerčného hobby bota píšte na / Objections: **qrmahba@gmail.com**, bot ostane vypnutý.
 
 ---
 
