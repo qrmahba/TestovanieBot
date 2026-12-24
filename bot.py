@@ -1272,7 +1272,8 @@ XMAS_TYPE_RE = re.compile(r"(?<![A-Za-z])([ETA])\s*:", re.I)
 
 def parse_xmas_segment(text):
     """'4/14, :snowflake: historická, 3/11 (ráno)' -> záznamy {line, order, morning, historic}.
-    Vločka je vždy historická električka (/1, ak nemá iné poradie); poradie môže byť aj 14+15 alebo chýbať."""
+    Historická je len položka so slovom 'historická' (vločka bez neho je bežná električka); vločka má poradie /1,
+    ak nemá iné; 'R:' / 'V:' pred linkou = ráno / večer; poradie môže byť aj 14+15 alebo chýbať."""
     out = []
     for part in re.split(r"[,;]|\n", text or ""):
         part = re.sub(":snowflake:|[❅❆]", "❄", part.replace("\ufe0f", ""), flags=re.I)
@@ -1281,6 +1282,10 @@ def parse_xmas_segment(text):
             continue
         morning = bool(re.search(r"\br[áa]no\b", part, re.I))
         historic = bool(re.search(r"historick", part, re.I))
+        pre = re.match(r"([RV])\s*:\s*(.*)", part, re.I)     # 'R: 3/22' (ráno) / 'V: ❄' (večer)
+        if pre:
+            morning |= pre[1].upper() == "R"
+            part = pre[2]
         core = re.sub(r"\([^)]*\)|historick\w*|\br[áa]no\b|\bLinka\b", " ", part, flags=re.I)
         core = " ".join(core.split())
         if not core:                      # 'historická' / '(ráno)' samostatne patrí k predošlej linke
@@ -1295,14 +1300,15 @@ def parse_xmas_segment(text):
         if line != "❄":
             line = line.upper()
         else:
-            order, historic = order or "1", True
+            order = order or "1"
         out.append({"line": line, "order": order, "morning": morning, "historic": historic})
     return out
 
 
 def parse_xmas_dpb_style(text, warn=None):
     """Zápis podľa tabuľky dpb.sk: '24.12.2026 - E: 4/14, :snowflake: historická, T: 32/4, A: 93/7' (každý deň
-    zvlášť; E = električky, T = trolejbusy, A = autobusy; historická električka ide do stĺpca 215, ostatné do 7402,
+    zvlášť; E = električky, T = trolejbusy, A = autobusy; do stĺpca 215 ide len položka označená 'historická'
+    (napr. '4/14, ❄ historická': 4/14 do 7402, vločka do 215), všetky ostatné električky do 7402,
     trolejbus do 6833, autobus do 4927). Chýbajúci typ (E/T/A) sa nemení. Ten istý dátum dvakrát s tými istými
     typmi sa považuje za preklep a druhý záznam sa zapíše na nasledujúci deň."""
     warn = [] if warn is None else warn
