@@ -29,7 +29,7 @@ on:
         type: boolean
         default: false
       xmas_manual:
-        description: "Vianočná výprava + ručné dni (pošle sa aj bez zaškrtnutia xmas): 7.12.2026 4927 1/1 215 2/1 + 8.12.2026 6833 91/3. Vozidlo zadané ručne berie ručný údaj, ostatné z dpb.sk, inak je preškrtnuté. '-' = nejazdí"
+        description: "Vianočná výprava + ručné dni (pošle sa aj bez zaškrtnutia xmas): '24.12.2026 - E: 4/14, :snowflake: historická, T: 32/4, A: 93/7 25.12.2026 - E: ...' (E električky, T trolejbusy, A autobusy) alebo 7.12.2026 4927 1/1 215 2/1 + 8.12.2026 6833 91/3. Vozidlo zadané ručne berie ručný údaj, ostatné z dpb.sk, inak je preškrtnuté. '-' = nejazdí"
         type: string
         default: ""
       speci_test:

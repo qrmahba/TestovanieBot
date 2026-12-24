@@ -1270,10 +1270,83 @@ def xmas_due(db, now=None):
             and meta_get(db, "xmas_date") != now.strftime("%Y-%m-%d") and not recent)
 
 
-def parse_xmas_manual(text):
+XMAS_DATE_RE = re.compile(r"(?<!\d)(\d{1,2}\.\s?\d{1,2}\.\s?\d{4})(?!\d)")
+XMAS_TYPE_RE = re.compile(r"(?<![A-Za-z])([ETA])\s*:", re.I)
+
+
+def parse_xmas_segment(text):
+    """'4/14, :snowflake: historická, 3/11 (ráno)' -> záznamy {line, order, morning, historic}.
+    Vločka je vždy historická električka (/1, ak nemá iné poradie); poradie môže byť aj 14+15 alebo chýbať."""
+    out = []
+    for part in re.split(r"[,;]|\n", text or ""):
+        part = re.sub(":snowflake:|[❅❆]", "❄", part.replace("\ufe0f", ""), flags=re.I)
+        part = " ".join(part.split())
+        if not part:
+            continue
+        morning = bool(re.search(r"\br[áa]no\b", part, re.I))
+        historic = bool(re.search(r"historick", part, re.I))
+        core = re.sub(r"\([^)]*\)|historick\w*|\br[áa]no\b|\bLinka\b", " ", part, flags=re.I)
+        core = " ".join(core.split())
+        if not core:                      # 'historická' / '(ráno)' samostatne patrí k predošlej linke
+            if out:
+                out[-1]["morning"] |= morning
+                out[-1]["historic"] |= historic
+            continue
+        m = re.fullmatch(r"(❄|[A-Za-z0-9][A-Za-z0-9-]*?)\s*(?:/\s*(\d+(?:\s*\+\s*\d+)*)?)?", core)
+        if not m:
+            raise ValueError(f"'{part}' nerozumiem. Použi tvar linka/poradie, napr. 4/14, 32/4 alebo :snowflake: historická.")
+        line, order = m[1], re.sub(r"\s", "", m[2] or "")
+        if line != "❄":
+            line = line.upper()
+        else:
+            order, historic = order or "1", True
+        out.append({"line": line, "order": order, "morning": morning, "historic": historic})
+    return out
+
+
+def parse_xmas_dpb_style(text, warn=None):
+    """Zápis podľa tabuľky dpb.sk: '24.12.2026 - E: 4/14, :snowflake: historická, T: 32/4, A: 93/7' (každý deň
+    zvlášť; E = električky, T = trolejbusy, A = autobusy; historická električka ide do stĺpca 215, ostatné do 7402,
+    trolejbus do 6833, autobus do 4927). Chýbajúci typ (E/T/A) sa nemení. Ten istý dátum dvakrát s tými istými
+    typmi sa považuje za preklep a druhý záznam sa zapíše na nasledujúci deň."""
+    warn = [] if warn is None else warn
+    parts = XMAS_DATE_RE.split(text or "")
+    keys = [tuple(int(v) for v in parse_manual_date(d.replace(" ", "")).split(".")[::-1]) for d in parts[1::2]]
+    days = {}
+    for key, body in zip(keys, parts[2::2]):
+        segs = XMAS_TYPE_RE.split(body)
+        if len(segs) < 3:
+            raise ValueError(f"Deň {key[2]}.{key[1]}.{key[0]} nemá žiadne E:/T:/A: (E = električky, T = trolejbusy, A = autobusy).")
+        found = {}
+        for kind, seg in zip(segs[1::2], segs[2::2]):
+            found[kind.upper()] = parse_xmas_segment(seg)
+        assigned = xmas_assign(found.get("E", []), found.get("T", []), found.get("A", []))
+        cols = {}
+        if "E" in found:
+            cols["215"], cols["7402"] = assigned["215"], assigned["7402"]
+        if "T" in found:
+            cols["6833"] = assigned["6833"]
+        if "A" in found:
+            cols["4927"] = assigned["4927"]
+        if key in days and any(c in days[key] for c in cols):
+            nxt = datetime(*key).date().toordinal() + 1
+            nxt = datetime.fromordinal(nxt)
+            nkey = (nxt.year, nxt.month, nxt.day)
+            if nkey in keys or nkey in days:
+                raise ValueError(f"Dátum {key[2]}.{key[1]}.{key[0]} je v zadaní dvakrát.")
+            warn.append(f"Dátum {key[2]}.{key[1]}.{key[0]} bol v zadaní dvakrát, druhý záznam som zapísal na "
+                        f"{nkey[2]}.{nkey[1]}.{nkey[0]}.")
+            key = nkey
+        days.setdefault(key, {}).update(cols)
+    return days
+
+
+def parse_xmas_manual(text, warn=None):
     """Ručne pridané dni vianočnej výpravy. Tvar: '7.12.2026 4927 1/1 215 2/1 + 8.12.2026 6833 91/3 215 -'
     (dni oddelené +; za dátumom EVČ a k nemu linka/poradie, viac behov vozidla za sebou; '-' = v ten deň nejazdí;
-    'ZV-A/' = linka bez poradia). Vráti {(rok, mesiac, deň): {evc: [záznamy]}}; chyba -> ValueError."""
+    'ZV-A/' = linka bez poradia). Alebo zápis podľa dpb.sk s E:/T:/A: (parse_xmas_dpb_style). Vráti {(rok, mesiac, deň): {evc: [záznamy]}}; chyba -> ValueError."""
+    if XMAS_TYPE_RE.search(text or ""):
+        return parse_xmas_dpb_style(text, warn)
     days = {}
     for chunk in re.split(r"\+", text or ""):
         tokens = chunk.split()
@@ -1315,8 +1388,9 @@ def merge_xmas(rows, manual):
 async def send_xmas(session, db, notify, manual=False, extra=None):
     """Vianočná výprava z dpb.sk; `extra` (env XMAS_MANUAL) = ručne pridané/prepísané dni, pozri parse_xmas_manual."""
     extra = os.getenv("XMAS_MANUAL", "") if extra is None else extra
+    warns = []
     try:
-        extra_days = parse_xmas_manual(extra)
+        extra_days = parse_xmas_manual(extra, warns)
     except ValueError as e:
         await notify(IMHD_CHANNEL_ID, "⚠️ Ručné dni vianočnej výpravy", f"{e}\nNič sa neposlalo, oprav zadanie.", None)
         return
@@ -1338,6 +1412,7 @@ async def send_xmas(session, db, notify, manual=False, extra=None):
         finally:
             await renderer.close()
     today = local_now().strftime("%Y-%m-%d")
+    problems = list(problems) + warns
     if extra_days:
         rows = merge_xmas(rows, extra_days)
     if rows:
