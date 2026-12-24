@@ -208,6 +208,7 @@ jobs:
           IMHD_INTERVAL_H: "2"
           SPECI_ONLY: ${{ inputs.speci_only }}
           XMAS_MANUAL: ${{ inputs.xmas_manual }}
+          BLOB_ENABLED: "0"   # VYPNUTÉ: blob monitor (súbory DPB) sa nespúšťa; "1" = zapnúť
           XMAS_DPB_ENABLED: "0"   # VYPNUTÉ: žiadne požiadavky na dpb.sk/vianoce (blokuje GitHub); "1" = zapnúť
         run: python bot.py --once ${{ (github.event_name == 'schedule' || inputs.scheduled) && '--scheduled' || '' }} ${{ inputs.summary && '--summary' || '' }} ${{ (inputs.xmas || inputs.xmas_manual) && '--xmas' || '' }} ${{ inputs.speci_test && '--speci-test' || '' }}
 

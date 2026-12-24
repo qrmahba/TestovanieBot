@@ -143,6 +143,8 @@ BLOB_PREFIX = os.getenv("BLOB_PREFIX", "Default/Dokumenty/")
 BLOB_PAGES = [p.strip() for p in os.getenv("BLOB_PAGES", "https://www.dpb.sk/").split(",") if p.strip()]
 BLOB_WATCH_FILE = os.getenv("BLOB_WATCH_FILE", "blob_watch.txt")
 BLOB_INTERVAL_MIN = env_float("BLOB_INTERVAL_MIN", 30)
+# Blob monitor (sledovanie súborov DPB na dpba.blob.core.windows.net a odkazov na www.dpb.sk) je VYPNUTÝ. Zapnutie: BLOB_ENABLED=1.
+BLOB_ENABLED = os.getenv("BLOB_ENABLED", "0").strip().lower() in ("1", "true", "yes", "on")
 IMHD_INTERVAL_H = env_float("IMHD_INTERVAL_H", 2)        # interval od prvého spustenia (--once --scheduled)
 EVC_WATCH_FILE = os.getenv("EVC_WATCH_FILE", "watch_evc.txt")
 TIMEZONE = os.getenv("TIMEZONE", "Europe/Bratislava")    # podľa tohto času sa určuje "dnešný" deň
@@ -2105,6 +2107,9 @@ class BlobMonitor:
         return f"Veľkosť: {kb}\nZmenené: {lastmod or '?'}"
 
     async def cycle(self):
+        if not BLOB_ENABLED:   # vypnuté: žiadne požiadavky na dpba.blob.core.windows.net ani www.dpb.sk
+            log.warning("Blob monitor je VYPNUTÝ (BLOB_ENABLED=0)")
+            return
         candidates = set(self.watchlist())
         listed = await self.list_container()
         if listed:
@@ -2257,15 +2262,16 @@ async def run_once(scheduled=False, summary_now=False, xmas_now=False, speci_now
                 await monitor.send_summary(mark=not summary_now)
             db.commit()
             return
-        b = BlobMonitor(session, db, notify)
-        try:
-            await b.cycle()
-            if b.baseline:
-                meta_set(db, "blob_baseline", "1")
-                n = db.execute("SELECT COUNT(*) FROM blobs").fetchone()[0]
-                await notify(BLOB_CHANNEL_ID, "DPB blob monitor", f"✅ Sledujem {n} súborov. Odteraz hlásim nové a zmenené.")
-        except Exception:
-            log.exception("blob cycle zlyhal")
+        if BLOB_ENABLED:
+            b = BlobMonitor(session, db, notify)
+            try:
+                await b.cycle()
+                if b.baseline:
+                    meta_set(db, "blob_baseline", "1")
+                    n = db.execute("SELECT COUNT(*) FROM blobs").fetchone()[0]
+                    await notify(BLOB_CHANNEL_ID, "DPB blob monitor", f"✅ Sledujem {n} súborov. Odteraz hlásim nové a zmenené.")
+            except Exception:
+                log.exception("blob cycle zlyhal")
 
         await monitor.check_all()
         if summary_due(db):
