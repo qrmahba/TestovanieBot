@@ -1,6 +1,0 @@
-__pycache__/
-.env
-state.db
-*.db
-manual_runs.json
-xmas_debug.html

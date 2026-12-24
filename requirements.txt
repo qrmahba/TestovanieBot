@@ -1,6 +1,0 @@
-discord.py>=2.3
-aiohttp>=3.9
-beautifulsoup4>=4.12
-python-dotenv>=1.0
-pillow>=10.1
-playwright>=1.40
