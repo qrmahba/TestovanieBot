@@ -1079,6 +1079,8 @@ async def xmas_diag(page):
 async def scrape_xmas(renderer):
     """Otvorí dpb.sk/vianoce, prečíta tabuľku a rozklikaním zistí poradia.
     Vráti (riadky, zoznam problémov)."""
+    if not XMAS_DPB_ENABLED:
+        return [], ["čítanie dpb.sk/vianoce je vypnuté"]
     if renderer.browser is None:
         await renderer.start()
     if renderer.failed:
@@ -1250,6 +1252,9 @@ def xmas_season(now):
     return (now.month, now.day) >= (11, 20) or (now.month, now.day) <= (1, 7)
 
 
+# Čítanie tabuľky z dpb.sk/vianoce je VYPNUTÉ (dpb.sk blokuje požiadavky z GitHubu). Zapnutie: XMAS_DPB_ENABLED=1.
+# Vianočnú výpravu je dovtedy možné zostaviť ručne (xmas_manual), bez akejkoľvek požiadavky na dpb.sk.
+XMAS_DPB_ENABLED = os.getenv("XMAS_DPB_ENABLED", "0").strip().lower() in ("1", "true", "yes", "on")
 XMAS_RETRY_H = float(os.getenv("XMAS_RETRY_H", "3"))   # odstup medzi automatickými pokusmi, keď sa čítanie nepodarilo
 
 
@@ -1259,7 +1264,7 @@ def xmas_due(db, now=None):
         recent = time.time() - float(meta_get(db, "xmas_try") or 0) < XMAS_RETRY_H * 3600
     except ValueError:
         recent = False
-    return (xmas_season(now) and XMAS_FROM <= now.strftime("%H:%M") < XMAS_TO
+    return (XMAS_DPB_ENABLED and xmas_season(now) and XMAS_FROM <= now.strftime("%H:%M") < XMAS_TO
             and meta_get(db, "xmas_date") != now.strftime("%Y-%m-%d") and not recent)
 
 
@@ -1313,16 +1318,23 @@ async def send_xmas(session, db, notify, manual=False, extra=None):
     except ValueError as e:
         await notify(IMHD_CHANNEL_ID, "⚠️ Ručné dni vianočnej výpravy", f"{e}\nNič sa neposlalo, oprav zadanie.", None)
         return
-    if not manual:
-        meta_set(db, "xmas_try", str(time.time()))
-    renderer = PageRenderer()
-    try:
-        rows, problems = await scrape_xmas(renderer)
-    except Exception as e:
-        log.exception("Vianočná výprava zlyhala")
-        rows, problems = [], [f"chyba pri čítaní stránky: {type(e).__name__}"]
-    finally:
-        await renderer.close()
+    if not XMAS_DPB_ENABLED:   # dpb.sk/vianoce sa nečíta, len ručne zadané dni
+        rows, problems = [], []
+        if not extra_days:
+            await notify(IMHD_CHANNEL_ID, "Vianočná výprava", "Čítanie dpb.sk/vianoce je **vypnuté**. "
+                         "Zadaj dni ručne v poli `xmas_manual`, napr. `24.12.2026 215 ❄/1 7402 4/2 6833 32/1 4927 93/1`.", None)
+            return
+    else:
+        if not manual:
+            meta_set(db, "xmas_try", str(time.time()))
+        renderer = PageRenderer()
+        try:
+            rows, problems = await scrape_xmas(renderer)
+        except Exception as e:
+            log.exception("Vianočná výprava zlyhala")
+            rows, problems = [], [f"chyba pri čítaní stránky: {type(e).__name__}"]
+        finally:
+            await renderer.close()
     today = local_now().strftime("%Y-%m-%d")
     if extra_days:
         rows = merge_xmas(rows, extra_days)
