@@ -1133,7 +1133,12 @@ async def scrape_xmas(renderer):
                 columns.append(entries)
             rows.append({"date": raw["date"], **xmas_assign(*columns)})
         if not rows:
-            problems.append("tabuľku s dátumami som na stránke nenašiel")
+            title = (await page.title() or "").lower()
+            if "cloudflare" in title or "attention required" in title or "just a moment" in title:
+                problems.append("dpb.sk ma zablokoval (Cloudflare 'Sorry, you have been blocked' pre servery GitHubu). "
+                                "Tabuľku zatiaľ zadaj ručne cez xmas_manual.")
+            else:
+                problems.append("tabuľku s dátumami som na stránke nenašiel")
             await xmas_diag(page)
         if problems:
             with open(XMAS_DEBUG, "w", encoding="utf-8") as f:
@@ -1245,10 +1250,17 @@ def xmas_season(now):
     return (now.month, now.day) >= (11, 20) or (now.month, now.day) <= (1, 7)
 
 
+XMAS_RETRY_H = float(os.getenv("XMAS_RETRY_H", "3"))   # odstup medzi automatickými pokusmi, keď sa čítanie nepodarilo
+
+
 def xmas_due(db, now=None):
     now = now or local_now()
+    try:   # po nepodarenom pokuse sa automatika odmlčí (nezahlcovať dpb.sk, ktorý za to môže blokovať)
+        recent = time.time() - float(meta_get(db, "xmas_try") or 0) < XMAS_RETRY_H * 3600
+    except ValueError:
+        recent = False
     return (xmas_season(now) and XMAS_FROM <= now.strftime("%H:%M") < XMAS_TO
-            and meta_get(db, "xmas_date") != now.strftime("%Y-%m-%d"))
+            and meta_get(db, "xmas_date") != now.strftime("%Y-%m-%d") and not recent)
 
 
 def parse_xmas_manual(text):
@@ -1301,6 +1313,8 @@ async def send_xmas(session, db, notify, manual=False, extra=None):
     except ValueError as e:
         await notify(IMHD_CHANNEL_ID, "⚠️ Ručné dni vianočnej výpravy", f"{e}\nNič sa neposlalo, oprav zadanie.", None)
         return
+    if not manual:
+        meta_set(db, "xmas_try", str(time.time()))
     renderer = PageRenderer()
     try:
         rows, problems = await scrape_xmas(renderer)
