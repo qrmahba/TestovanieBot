@@ -1055,6 +1055,27 @@ def xmas_assign(tram, trolley, bus):
             "6833": label(trolley), "4927": label(bus)}
 
 
+async def xmas_diag(page):
+    """Keď sa tabuľka nenájde: do logu vypíše, čo je na stránke (rámce, text, okolie dátumu), aby bolo vidieť zmenu."""
+    try:
+        log.info("XMAS diag: adresa %s, názov %r, rámce: %s", page.url, await page.title(), [f.url for f in page.frames])
+        for f in page.frames:
+            info = await f.evaluate("""() => {
+              const el = [...document.querySelectorAll('body *')].find(e => e.children.length === 0 &&
+                         /^\\s*\\d{1,2}\\.\\s?\\d{1,2}\\.\\s?\\d{4}\\s*$/.test(e.textContent));
+              let anc = el, chain = [];
+              for (let i = 0; el && anc && i < 5; i++, anc = anc.parentElement)
+                chain.push(anc.tagName + '.' + (anc.className || '') + ' [' + anc.children.length + ' detí]');
+              const row = el && (el.closest('tr') || el.parentElement.parentElement);
+              return {text: document.body.innerText.slice(0, 1500), dateElement: !!el, chain,
+                      rowHtml: row ? row.outerHTML.slice(0, 1800) : null,
+                      tables: document.querySelectorAll('table').length, cookie: /cookie|súhlas/i.test(document.body.innerText)};
+            }""")
+            log.info("XMAS diag rámec %s: %s", f.url, json.dumps(info, ensure_ascii=False)[:4500])
+    except Exception:
+        log.exception("XMAS diag zlyhala")
+
+
 async def scrape_xmas(renderer):
     """Otvorí dpb.sk/vianoce, prečíta tabuľku a rozklikaním zistí poradia.
     Vráti (riadky, zoznam problémov)."""
@@ -1113,6 +1134,7 @@ async def scrape_xmas(renderer):
             rows.append({"date": raw["date"], **xmas_assign(*columns)})
         if not rows:
             problems.append("tabuľku s dátumami som na stránke nenašiel")
+            await xmas_diag(page)
         if problems:
             with open(XMAS_DEBUG, "w", encoding="utf-8") as f:
                 f.write(await frame.content())
