@@ -8,7 +8,7 @@
   Bot teraz nerobí ŽIADNE požiadavky na imhd.sk (ani vozidlá, ani NAD, ani obrázky).
   Zapnutie po získaní povolenia: nastav env IMHD_ENABLED=1 (pozri .github/workflows/watch.yml).
 
-  JEDINÁ VÝNIMKA (samostatný príznak VYPRAVA_ENABLED, workflow vyprava.yml): sleduje sa LEN stránka
+  (MOMENTÁLNE VYPNUTÉ: VYPRAVA_ENABLED=0, nesťahuje sa NIČ.) Pôvodná jediná výnimka (samostatný príznak VYPRAVA_ENABLED, workflow vyprava.yml): sleduje sa LEN stránka
   https://imhd.sk/ba/vyprava, NAJVIAC 24 POŽIADAVIEK ZA DEŇ (raz za hodinu), jeden pokus bez opakovania.
   Bot len pošle do súkromného Discordu, či je obľúbený voz vonku. Pri akomkoľvek nesúhlase s prevádzkou
   tohto nekomerčného hobby bota píšte na qrmahba@gmail.com a vypne sa aj toto.

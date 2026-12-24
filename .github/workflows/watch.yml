@@ -6,7 +6,7 @@
 # bot sa identifikuje v User-Agent. Obsah patrí imhd.sk a jeho autorom. Podrobnosti: hlavička bot.py a
 # NOTICE.md. Ozvite sa cez repozitár, ak máte výhrady, upravíme alebo vypneme.
 # Private, non-commercial tool; output only to a private Discord; contact the repo owner to throttle/stop.
-# JEDINÁ VÝNIMKA: stránku https://imhd.sk/ba/vyprava číta úloha `vyprava` nižšie (spúšťa ju rovnaký 15-minútový budík
+# (MOMENTÁLNE VYPNUTÉ, VYPRAVA_ENABLED=0 - nesťahuje sa NIČ z imhd.sk.) Pôvodná jediná výnimka: stránku https://imhd.sk/ba/vyprava číta úloha `vyprava` nižšie (spúšťa ju rovnaký 15-minútový budík
 # ako celé watch, ale bot ju pustí najviac raz za hodinu, max 24 požiadaviek denne). Zvyšok watch nesťahuje z imhd.sk nič.
 # Námietky: qrmahba@gmail.com (vypne sa aj to).
 name: watch
@@ -264,7 +264,7 @@ jobs:
       - name: Skontroluj výpravu
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-          VYPRAVA_ENABLED: "1"   # zapína LEN stránku /ba/vyprava ("0" = vypnúť aj toto)
+          VYPRAVA_ENABLED: "0"   # VYPNUTÉ: ani /ba/vyprava sa nečíta ("1" = zapnúť len túto stránku)
           IMHD_ENABLED: "0"
         run: python bot.py --vyprava
 

@@ -1,3 +1,4 @@
+# !!! ČÍTANIE imhd.sk/ba/vyprava JE MOMENTÁLNE VYPNUTÉ (VYPRAVA_ENABLED=0 nižšie); bot nesťahuje z imhd.sk NIČ !!!
 # Ručné spustenie kontroly JEDINEJ stránky https://imhd.sk/ba/vyprava (NAJVIAC 24 požiadaviek za deň).
 # Ostatné sťahovanie z imhd.sk ostáva VYPNUTÉ (pozri watch.yml, IMHD_ENABLED=0). Bot len pošle do súkromného
 # Discordu, či je sledovaný voz (watch_evc.txt) vonku. Námietky: qrmahba@gmail.com - vypne sa aj toto.
@@ -42,7 +43,7 @@ jobs:
       - name: Skontroluj výpravu
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
-          VYPRAVA_ENABLED: "1"   # zapína LEN stránku /ba/vyprava, IMHD_ENABLED ostáva vypnuté ("0" = vypnúť aj toto)
+          VYPRAVA_ENABLED: "0"   # VYPNUTÉ: žiadne požiadavky ani na /ba/vyprava ("1" = zapnúť len túto stránku)
           IMHD_ENABLED: "0"
           VYPRAVA_FORCE: ${{ inputs.ihned }}
         run: python bot.py --vyprava
